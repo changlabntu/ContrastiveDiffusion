@@ -1,8 +1,29 @@
 import torch
 import tqdm
+import numpy as np
+from scipy import ndimage
 from core.base_model import BaseModel
 from core.logger import LogTracker
 import copy
+
+
+def feather_mask(mask, clip=0.3):
+    """Distance-transform-feathered soft mask (model #4 'division'), applied to the (already
+    ROI-cropped) binary mask so the feather tapers to ~0 at the box edge -> the pasted ROI
+    blends continuously into the surrounding frame. Operates per-sample on [B,1,H,W]; the
+    zero-pad makes pixels touching the crop boundary feather toward 0 (continuous ROI edge)."""
+    arr = (mask.detach().cpu().numpy() > 0).astype(np.float32)   # [B,1,H,W]
+    out = np.zeros_like(arr)
+    for b in range(arr.shape[0]):
+        m = arr[b, 0]
+        if m.max() == 0:
+            continue
+        d = ndimage.distance_transform_edt(np.pad(m, 1))[1:-1, 1:-1] * m
+        d = (d - d.min()) / (d.max() - d.min())   # 0..1 (background is the min, =0)
+        d[d > clip] = clip                        # clip the interior plateau, then renormalize
+        d = (d - d.min()) / (d.max() - d.min())
+        out[b, 0] = d
+    return torch.from_numpy(out).to(mask.device, mask.dtype)
 
 
 class EMA():
@@ -74,12 +95,18 @@ class Palette(BaseModel):
         self.one_hot_seg = self.set_device(data['one_hot_seg'])
 
     def _restoration(self, net):
-        """ run restoration, optionally cropped to opt['roi'] for speed, pasted back into the full frame """
+        """ run restoration, optionally cropped to opt['roi'] for speed, pasted back into the full
+            frame. With opt['mask_edge']=='soft', the mask is feathered AFTER the crop so the ROI
+            box edge blends continuously (no rectangular seam). """
         roi = self.opt['roi']
+        soft = self.opt['mask_edge'] == 'soft'
+        prev_init = self.opt['prev_init'] if self.opt['prev_init'] is not None else 0.0  # first-slice null value
+
         if roi is None:
+            mask = feather_mask(self.mask) if (soft and self.mask is not None) else self.mask
             return net.restoration(self.cond_image, y_t=self.cond_image, y_0=self.gt_image,
-                                   mask=self.mask, sample_num=self.sample_num, y_prev=self.prev_image,
-                                   slice=self.slice, seg=self.one_hot_seg)
+                                   mask=mask, sample_num=self.sample_num, y_prev=self.prev_image,
+                                   slice=self.slice, seg=self.one_hot_seg, prev_init=prev_init)
 
         r0, r1, c0, c1 = roi
         h, w = self.gt_image.shape[-2:]
@@ -89,10 +116,13 @@ class Palette(BaseModel):
             'roi side lengths must be divisible by 8, got {}x{}'.format(r1 - r0, c1 - c0)
 
         crop = lambda x: None if x is None else x[..., r0:r1, c0:c1].contiguous()
+        mask_c = crop(self.mask)
+        if soft and mask_c is not None:
+            mask_c = feather_mask(mask_c)          # feather the CROPPED mask -> continuous ROI edge
         out_c, vis = net.restoration(crop(self.cond_image), y_t=crop(self.cond_image),
-                                     y_0=crop(self.gt_image), mask=crop(self.mask),
+                                     y_0=crop(self.gt_image), mask=mask_c,
                                      sample_num=self.sample_num, y_prev=crop(self.prev_image),
-                                     slice=self.slice, seg=crop(self.one_hot_seg))
+                                     slice=self.slice, seg=crop(self.one_hot_seg), prev_init=prev_init)
         ''' full frame stays the original everywhere except the regenerated box '''
         output = self.gt_image.clone()
         output[..., r0:r1, c0:c1] = out_c

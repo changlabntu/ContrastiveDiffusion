@@ -109,6 +109,10 @@ def parse(args):
         opt['roi'] = args.roi  # [r0, r1, c0, c1], numpy-style half-open slices
     if getattr(args, 'exp_name', None) is not None:
         opt['path']['exp_name'] = args.exp_name  # override config exp_name (one config, many runs)
+    if getattr(args, 'mask_edge', None) is not None:
+        opt['mask_edge'] = args.mask_edge  # 'hard' | 'soft'; applied post-crop in the model
+    if getattr(args, 'prev_init', None) is not None:
+        opt['prev_init'] = args.prev_init  # first-slice prev-guidance constant (default 0.0 in model)
 
     ''' set cuda environment '''
     if len(opt['gpu_ids']) > 1:

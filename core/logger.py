@@ -100,9 +100,8 @@ class VisualWriter():
         self.iter = iter
 
     def save_images(self, results, running_time=1, datatype="2D"):
-        result_path = os.path.join(self.result_dir, self.phase)
-        os.makedirs(result_path, exist_ok=True)
-        result_path = os.path.join(result_path, str(self.epoch))
+        ''' flat layout: write straight to {results}/{GT,Out,Mask}/<file> (no phase/epoch/run subdirs) '''
+        result_path = self.result_dir
         os.makedirs(result_path, exist_ok=True)
 
         ''' get names and corresponding images from results[OrderedDict] '''
@@ -112,9 +111,8 @@ class VisualWriter():
 
             for i in range(len(names)):
                 info = names[i].split('_', 1)
-                os.makedirs(os.path.join(result_path, str(running_time), info[0]), exist_ok=True)
-                tiff.imwrite(os.path.join(result_path, str(running_time), info[0], info[1]), outputs[i])
-                # Image.fromarray(outputs[i]).save(os.path.join(result_path, str(running_time), info[0], info[1]))
+                os.makedirs(os.path.join(result_path, info[0]), exist_ok=True)
+                tiff.imwrite(os.path.join(result_path, info[0], info[1]), outputs[i])
 
         except:
             try:
@@ -134,8 +132,8 @@ class VisualWriter():
 
                         for i in range(len(names)):
                             info = names[i].split('_', 1)
-                            os.makedirs(os.path.join(result_path, str(running_time), info[0]), exist_ok=True)
-                            tiff.imwrite(os.path.join(result_path, str(running_time), info[0], info[1]+f"_{str(x).zfill(3)}.tif"), outputs[i])
+                            os.makedirs(os.path.join(result_path, info[0]), exist_ok=True)
+                            tiff.imwrite(os.path.join(result_path, info[0], info[1]+f"_{str(x).zfill(3)}.tif"), outputs[i])
             except:
                 raise NotImplementedError('You must specify the context of name and result in save_current_results functions of model.')
 

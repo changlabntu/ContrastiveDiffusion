@@ -52,7 +52,7 @@ Everything is wired through JSON configs that are parsed in `core/praser.py::par
   points here). Give each run a descriptive `path.exp_name` so results are self-identifying,
   e.g. `dualE_SPADE_Decoder_train`, `vanilla`, `3d_model`, `dualE_SPADE_roi128_batch32`
   (model + variant + notable settings). Generated images land under
-  `{base_dir}/{exp_name}/results/<phase>/<epoch>/<running_time>/{GT,Out,Mask}/<subject>_<slice>.tif`.
+  `{base_dir}/{exp_name}/results/{GT,Out,Mask}/<subject>_<slice>.tif` (flat — no phase/epoch/run subdirs).
   Do not leave outputs in `/tmp`/scratch or AWS paths (`/home/ubuntu/...`); keep `base_dir` on
   the SSD. (Older runs live on `/media/ghc/Ghc_data3/OAI_diffusion_final/Diffusion_out/`.)
 - Config paths are absolute and machine-specific (this workstation `/media/ExtHDD01/...` vs. the

@@ -96,7 +96,7 @@ class Network(BaseNetwork):
         return model_mean + noise * (0.5 * model_log_variance).exp()
 
     @torch.no_grad()
-    def restoration(self, y_cond, y_t=None, y_0=None, mask=None, sample_num=8, y_prev=None, seg=None, slice=0):
+    def restoration(self, y_cond, y_t=None, y_0=None, mask=None, sample_num=8, y_prev=None, seg=None, slice=0, prev_init=0.0):
         b, *_ = y_cond.shape
 
         ''' slice may arrive as a [B] tensor (slice-major batching: every lane shares the same
@@ -112,10 +112,10 @@ class Network(BaseNetwork):
         for i in tqdm(reversed(range(0, self.num_timesteps)), desc='sampling loop time step', total=self.num_timesteps):
             t = torch.full((b,), i, device=y_cond.device, dtype=torch.long)
             if s == 0:
-                # null guided at first slice
-                #print((y_prev.min(), y_prev.max()))
-                y_prev = torch.ones_like(y_t) * -0.5
-                y_t = self.p_sample(y_t, t, y_cond=y_cond, y_prev=y_prev, guided_mask=seg)  # if first slice, use y_prev from dataloader
+                # null guided at first slice: constant prev_init (default 0.0, matching the #3
+                # training dataset; override with --prev_init, e.g. -0.5 for the division setup)
+                y_prev = torch.ones_like(y_t) * prev_init
+                y_t = self.p_sample(y_t, t, y_cond=y_cond, y_prev=y_prev, guided_mask=seg)  # if first slice, use prev_init
             else:
                 # get prev slice guided (per-lane: row k == subject k of this slice-major batch)
                 y_t = self.p_sample(y_t, t, y_cond=y_cond, y_prev=self.prev_image_dict[s-1], guided_mask=seg)  # if not the first, use self.prev_image_dict in memory

@@ -24,6 +24,9 @@ class PainDataset(_BatchPainDataset):
         assert seg_root is not None, "cached dataset needs seg_root (precomputed newmask dir)"
         self.seg_root = seg_root
         self.model = None  # CNN no longer needed at fetch time; free it
+        # NB: the inpaint mask is always BINARY here; soft/feathered edges are applied in the
+        # model AFTER the ROI crop (so the feather tapers at the ROI box edge) -- see
+        # prev_seg_guided_model._restoration + --mask_edge.
 
     def __getitem__(self, index):
         ret = {}

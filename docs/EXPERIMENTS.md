@@ -1,0 +1,90 @@
+# Experiments
+
+## Section A — ROI inpainting model: speed & soft-edge algorithm
+
+Faster inference for **model #3 (DualE+SPADE)** by inpainting only a cropped ROI of each
+384×384 slice instead of the whole frame, while keeping the full-frame output (the rest is
+pasted back unchanged). Same checkpoint (`dualE_SPADE_Decoder/135`), no retraining.
+
+
+### A.1 Speed results
+
+Batch 8, 200 test steps, 8 subjects × 23 slices = 184 slices. "Pure inference" = GPU sampling
+only (`slice/s = it/s × batch ÷ steps`); "end-to-end" = full wall ÷ 184 (adds one-time model
+load + per-slice TIFF saving + tensorboard).
+
+| metric | full 384² | roi 256² | roi 128² |
+|---|---|---|---|
+| ROI box | (none) | `64 320 64 320` | `128 256 128 256` |
+| pixel area (rel.) | 1.0 | 0.44 | 0.11 |
+| per-step GPU (it/s, batch 8) | 2.93 | 6.91 | 25.18 |
+| **pure inference — s/slice** | 8.53 | 3.62 | **0.99** |
+| **pure inference — slice/s** | 0.117 | 0.276 | **1.01** |
+| end-to-end — s/slice | 8.83 | 3.89 | 1.23 |
+| end-to-end wall (184 slices) | 1624 s | 715 s | 227 s |
+| peak GPU mem | ~13 GB | ~5 GB | ~1 GB |
+| **speedup vs 384 (end-to-end)** | 1.0× | 2.27× | **7.15×** |
+
+Supporting micro-benchmarks:
+
+- **Per-step GPU vs batch** (`p_sample`, equal ~14 GB budget): 384² maxes at B=16 (42.9 ms/sample,
+  OOM at 32); 128² scales to B=256 (4.35 ms/sample) → **9.87×** at equal memory. Efficient
+  operating point: **128² @ B≈16** (4.75 ms/sample, 92% of peak, <1 GB).
+- **Seg cache (dataloading):** uncached runs the atten CNN per slice on CPU (~103 ms/slice,
+  ~10 slice/s); cached just loads the label map (~5 ms/slice, ~200 slice/s) → **21×**. This is
+  the fix that lets the end-to-end speedup track the GPU speedup instead of stalling on data I/O.
+- **Volume batching:** B=1→B=16 gives **7.4×** GPU per-step (amortizes fixed ~22 ms/step launch
+  overhead, which dominates this small `inner_channel=32` net).
+
+### A.2 Findings
+
+- ROI speedup is **≈ pixel-area-proportional**: 128² ≈ 7× faster end-to-end (≈8.6× pure GPU)
+  than full-384; 256² ≈ 2.3×.
+- The win isn't the per-image crop alone — it's that the crop's small footprint **unlocks
+  batching** the full frame can't afford. Volume-batching + the seg cache are the two enablers.
+- Smaller ROI = faster, bounded only by: the box must fully contain the lesion + margin, and a
+  tighter crop is more "zoomed" context than the model saw at training (full 384).
+
+### A.3 Soft-edge ROI algorithm
+
+A hard binary mask cropped to the ROI can leave a visible rectangular seam where the regenerated
+patch meets the untouched surroundings (whenever the lesion mask reaches the box border). The
+soft-edge option removes this by feathering the mask **after** the crop so it tapers to ~0 at the
+ROI boundary — the patch then blends continuously into the full frame.
+
+Order matters: **crop first, then soften.** Softening the full-frame mask and *then* cropping can
+slice through it and reintroduce a hard edge at the box border.
+
+Per (cropped) mask, in `models/prev_seg_guided_model.py::feather_mask`:
+
+1. binarize the cropped mask `m` (0/1)
+2. zero-pad by 1 px, distance-transform (`scipy.ndimage.distance_transform_edt`), unpad —
+   the pad makes pixels touching the crop boundary measure distance to "outside", so they
+   feather toward 0 → **continuous ROI edge even when the lesion fills the box**
+3. normalize to 0–1, clip the interior plateau at `0.3`, renormalize to 0–1
+
+Result: 0 at the lesion boundary *and* the box edge, ramping to 1 in the interior. The diffusion
+blend `y_0·(1−mask) + mask·y_t` then composites the patch with a feathered border. This is the
+inference-time "division" mask shaping from model #4, brought to the ROI pipeline.
+
+### A.4 Reproduce
+
+```bash
+# one-time: cache the segmentation maps
+python data/util/precompute_seg.py --gpu 0
+
+# benchmark: roi-256 vs roi-128, hard or soft edge
+python inference_roi.py 0 --mask_edge hard
+python inference_roi.py 0 --mask_edge soft
+```
+
+Relevant flags (all on `run.py`, threaded by `inference_roi.py`):
+
+- `--roi R0 R1 C0 C1` — inpaint only rows[R0:R1] cols[C0:C1]; paste back into the full frame
+  (sides must be divisible by 8).
+- `--mask_edge {hard,soft}` — binary vs distance-transform-feathered (post-crop) mask.
+- `--prev_init <float>` — first-slice prev-guidance constant (default 0.0, matching #3 training;
+  the legacy hard-coded value was −0.5).
+- `--exp_name <name>` — override `path.exp_name` so one config serves multiple runs.
+
+Outputs: `/home/ghc/oai_diffusion_out_2026/<exp_name>/results/{GT,Out,Mask}/` (flat layout).

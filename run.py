@@ -79,6 +79,12 @@ if __name__ == '__main__':
                         help='Run inpainting on rows[R0:R1] cols[C0:C1] only; paste back into the full-frame output')
     parser.add_argument('--exp_name', type=str, default=None,
                         help='Override path.exp_name from the config (lets one config serve multiple runs)')
+    parser.add_argument('--mask_edge', type=str, default=None, choices=['hard', 'soft'],
+                        help="Inpaint mask edge: 'hard' (binary) or 'soft' (distance-transform feather "
+                             "applied AFTER the ROI crop, so the ROI box edge blends continuously)")
+    parser.add_argument('--prev_init', type=float, default=None,
+                        help='Constant value for the first slice\'s prev-slice guidance (no previous slice). '
+                             'Default 0.0 (matches the #3 training dataset); the old hard-coded value was -0.5')
 
     ''' parser configs '''
     args = parser.parse_args()
