@@ -104,6 +104,7 @@ class Palette(BaseModel):
 
         if roi is None:
             mask = feather_mask(self.mask) if (soft and self.mask is not None) else self.mask
+            self.used_mask = mask  # exact mask fed to the blend (full frame, possibly feathered)
             return net.restoration(self.cond_image, y_t=self.cond_image, y_0=self.gt_image,
                                    mask=mask, sample_num=self.sample_num, y_prev=self.prev_image,
                                    slice=self.slice, seg=self.one_hot_seg, prev_init=prev_init)
@@ -126,6 +127,11 @@ class Palette(BaseModel):
         ''' full frame stays the original everywhere except the regenerated box '''
         output = self.gt_image.clone()
         output[..., r0:r1, c0:c1] = out_c
+        ''' exact mask used: 0 outside the ROI, the cropped+feathered mask inside the box '''
+        self.used_mask = None
+        if mask_c is not None:
+            self.used_mask = torch.zeros_like(self.mask)
+            self.used_mask[..., r0:r1, c0:c1] = mask_c
         return output, vis
 
     def get_current_visuals(self, phase='train'):
@@ -162,7 +168,11 @@ class Palette(BaseModel):
 
         if self.task in ['inpainting', 'uncropping']:
             ret_path.extend(['Mask_{}'.format(name) for name in self.path])
-            ret_result.extend(self.mask_image)
+            ''' save the EXACT mask used in the blend (cropped + edge-softened, 0 outside the ROI),
+                not the pre-processing masked image. mask is in [0,1]; map to [-1,1] so it round-trips
+                back to true [0,1] values through tensor2img's (x+1)/2 normalization. '''
+            used = self.used_mask if getattr(self, 'used_mask', None) is not None else self.mask
+            ret_result.extend([(used[idx].detach().float().cpu() * 2.0 - 1.0) for idx in range(self.batch_size)])
 
         self.results_dict = self.results_dict._replace(name=ret_path, result=ret_result)
         return self.results_dict._asdict()
