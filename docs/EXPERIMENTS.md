@@ -1,5 +1,32 @@
 # Experiments
 
+## Technical Contributions (CVPR draft)
+
+- **Pseudo-3D volumetric synthesis from a 2D diffusion model.** We generate spatially continuous
+  3D knee-MRI volumes by sampling slices autoregressively — each slice conditioned on the
+  *previously generated* slice — giving through-plane coherence at a fraction of the memory and
+  compute of a native 3D diffusion model.
+- **Dual-encoder inter-slice conditioning.** The previous slice is injected through a second
+  encoder and fused with the current-slice features by *multiplicative gating* at the bottleneck
+  and every skip connection, enforcing inter-slice consistency rather than independent per-slice
+  generation.
+- **Counterfactual lesion editing with anatomy preservation.** Lesions (joint effusion / BML) are
+  altered by mask-guided inpainting: the model regenerates only the lesion region while the
+  diffusion blend `y₀·(1−m)+m·yₜ` keeps surrounding anatomy bit-identical — enabling controllable,
+  identity-preserving "with/without lesion" counterfactuals.
+- **Anatomical control via SPADE.** Per-slice segmentation maps spatially modulate the decoder
+  (SPADE normalization), conditioning generation on bone/cartilage/effusion structure.
+- **ROI-localized diffusion for fast, full-resolution inference.** Inference is restricted to a
+  cropped lesion ROI and pasted back into the full-resolution frame, giving ≈ pixel-area-proportional
+  speedups (≈7× at 128² vs full 384²) with bit-exact preservation outside the ROI.
+- **Feathered ROI blending for seam-free compositing.** A distance-transform mask feather applied
+  *after* cropping tapers the blend weight to zero at the ROI boundary, eliminating rectangular
+  seams at negligible cost.
+- **Throughput system for volumetric autoregression.** Volume-batched sampling (subjects advanced
+  through slices in lockstep with per-lane previous-slice memory) plus precomputed segmentation
+  conditioning remove per-step launch-overhead and per-slice CPU bottlenecks, making autoregressive
+  3D synthesis practical at scale.
+
 ## Section A — ROI inpainting model: speed & soft-edge algorithm
 
 Faster inference for **model #3 (DualE+SPADE)** by inpainting only a cropped ROI of each
