@@ -73,7 +73,7 @@ class PainDataset(data.Dataset):
         self.mask_mode = self.mask_config['mask_mode']
         self.image_size = image_size
 
-        self.model = torch.load('submodels/atten_0706.pth', map_location='cpu').eval()
+        self.model = torch.load('/media/ExtHDD01/logs/painlog/Trained_10/atten_0706.pth', map_location='cpu').eval()
         self.kernal_size = 13
         self.conv = nn.Conv2d(1,1,self.kernal_size,1,self.kernal_size//2)
         self.conv.weight = nn.Parameter(torch.ones(1, 1, self.kernal_size, self.kernal_size))

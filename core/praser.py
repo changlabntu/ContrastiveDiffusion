@@ -26,25 +26,24 @@ def init_obj(opt, logger, *args, default_file_name='default file', given_module=
         file_name, class_name = name[0], name[1]
     else:
         file_name, class_name = default_file_name, name
-    try:
-        if given_module is not None:
-            module = given_module
-        else:
-            module = importlib.import_module(file_name)
-        attr = getattr(module, class_name)
-        kwargs = opt.get('args', {})
-        kwargs.update(modify_kwargs)
-        ''' import class or function with args '''
-        if isinstance(attr, type):
-            ret = attr(*args, **kwargs)
-            ret.__name__  = ret.__class__.__name__
-        elif isinstance(attr, FunctionType):
-            ret = partial(attr, *args, **kwargs)
-            ret.__name__  = attr.__name__
-            # ret = attr
-        logger.info('{} [{:s}() form {:s}] is created.'.format(init_type, class_name, file_name))
-    except:
-        raise NotImplementedError('{} [{:s}() form {:s}] not recognized.'.format(init_type, class_name, file_name))
+    if given_module is not None:
+        module = given_module
+    else:
+        module = importlib.import_module(file_name)
+    attr = getattr(module, class_name)
+    kwargs = opt.get('args', {})
+    kwargs.update(modify_kwargs)
+    ''' import class or function with args '''
+    if isinstance(attr, type):
+        ret = attr(*args, **kwargs)
+        ret.__name__  = ret.__class__.__name__
+    elif isinstance(attr, FunctionType):
+        ret = partial(attr, *args, **kwargs)
+        ret.__name__  = attr.__name__
+        # ret = attr
+    logger.info('{} [{:s}() form {:s}] is created.'.format(init_type, class_name, file_name))
+    #except:
+    #    raise NotImplementedError('{} [{:s}() form {:s}] not recognized.'.format(init_type, class_name, file_name))
     return ret
 
 
@@ -106,7 +105,9 @@ def parse(args):
         opt['gpu_ids'] = [int(id) for id in args.gpu_ids.split(',')]
     if args.batch is not None:
         opt['datasets'][opt['phase']]['dataloader']['args']['batch_size'] = args.batch
- 
+    if getattr(args, 'roi', None) is not None:
+        opt['roi'] = args.roi  # [r0, r1, c0, c1], numpy-style half-open slices
+
     ''' set cuda environment '''
     if len(opt['gpu_ids']) > 1:
         opt['distributed'] = True

@@ -5,9 +5,9 @@ from torch.nn import functional as F
 import torch.utils.data
 from core.Metric import Metric
 
-import lpips
+#import lpips
 from torchvision.models.inception import inception_v3
-from pytorch_msssim import ssim, ms_ssim, SSIM, MS_SSIM
+#from pytorch_msssim import ssim, ms_ssim, SSIM, MS_SSIM
 
 import numpy as np
 from scipy.stats import entropy

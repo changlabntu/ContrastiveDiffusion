@@ -52,17 +52,16 @@ def to_8bit(img):
 
 
 class PainDataset(data.Dataset):
-    def __init__(self, data_root, eff_root, mean_root, data_len=-1, image_size=[384, 384], mode='train', mask_type="all"):
+    def __init__(self, data_root, eff_root, mean_root, data_len=-1, image_size=[384, 384], mode='train', mask_type="all", split=3):
         imgs = sorted(glob.glob(data_root))  # images data root
         self.eff_root = eff_root
         self.mean_root = mean_root
         self.mask_type = mask_type
-        assert mask_type in ["all", "eff", "mess"], f"mask_type should be in [all, eff, mess] but got {mask_type}."
+        self.split = split
+        assert mask_type in ["all", "mess", "pain"], f"mask_type should be in [all, eff, mess] but got {mask_type}."
         assert len(imgs) >0, f"len of data_root({data_root}) = 0, correct data_root in config file."
         assert len(glob.glob(os.path.join(eff_root, "*"))) >0, f"len of eff_root = 0, correct eff_root in config file."
         assert len(glob.glob(os.path.join(mean_root, "*"))) >0, f"len of mean_root = 0, correct mean_root in config file."
-        # ids = [i+x for i in [1219, 1242, 2691, 5589, 6900, 9246, 9338, 9522] for x in range(23)]
-        ids = [i*23+x for i in [y for y in range(50)] for x in range(23)]
 
         if data_len > 0:
             self.imgs = imgs[:int(data_len)]
@@ -70,16 +69,25 @@ class PainDataset(data.Dataset):
             self.imgs = imgs[:]
 
         if mode == 'test':
+            # Same subject selection as the SPADE dataset so all models test the
+            # identical physical subjects (controlled by `split`).
+            full_subjects = np.load('labels/split0/full_subjects.npy')
+            train_subjects = np.load('labels/split0/train_subjects.npy')
+            ids = [list(full_subjects).index(x) for x in train_subjects]
+            ids = ids[self.split::4]
+            ids = [i * 23 + x for i in [y for y in ids] for x in range(23)]
             self.imgs = [imgs[i] for i in ids]
+            # honor data_len in test mode too (e.g. 2 subjects * 23 slices = 46)
+            if data_len > 0:
+                self.imgs = self.imgs[:int(data_len)]
 
         self.tfs = A.Compose([
             A.Resize(width=image_size[0], height=image_size[1]),
-            # A.ToTensor()
         ])
         self.image_size = image_size
 
-        # self.model = torch.load('submodels/80.pth', map_location='cpu').eval()
-        self.model = torch.load('submodels/atten_0706.pth', map_location='cpu').eval()
+        # self.model = torch.load('/media/ExtHDD01/logs/painlog/Trained_10/80.pth', map_location='cpu').eval()
+        self.model = torch.load('/media/ExtHDD01/logs/painlog/Trained_10/atten_0706.pth', map_location='cpu').eval()
         self.kernal_size = 13
         self.conv = nn.Conv2d(1,1,self.kernal_size,1,self.kernal_size//2)
         self.conv.weight = nn.Parameter(torch.ones(1, 1, self.kernal_size, self.kernal_size))
@@ -148,8 +156,8 @@ class PainDataset(data.Dataset):
             one_hot_pred = F.one_hot(pred, 3)
             one_hot_pred = torch.permute(one_hot_pred, (0, 4, 2, 3, 1)).squeeze(0).squeeze(-1).to(torch.float)
 
-        if self.mask_type in ["all", "mess"]:
-            random_float = 0.06
+        if self.mask_type in ["all", "mess", "pain"]:
+            random_float = 5 * 2
 
             threshold = random_float * self.kernal_size_2 * self.kernal_size_2
             mask_2 = self.conv_2(torch.Tensor(mask_2).unsqueeze(0).unsqueeze(0)).squeeze(0).squeeze(0)
@@ -160,6 +168,8 @@ class PainDataset(data.Dataset):
             if self.mask_type == "mess":
                 mask = mask_2 * pred[0,0,::]
                 # mask = mask_2 - mask
+            if self.mask_type == "pain":
+                mask = mask_2
             mask = np.array(mask > 0).astype(np.uint8)
             mask = torch.Tensor(mask)
 

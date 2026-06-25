@@ -5,7 +5,7 @@
     "finetune_norm": false, // find the parameters to optimize
 
     "path": { //set every part file path
-        "base_dir": "/media/ExtHDD01/logs/palette-logs/pain/", // base path for all log except resume_state
+        "base_dir": "/media/ExtHDD01/logs/palette-logs/", // base path for all log except resume_state
         "code": "code", // code backup
         "tb_logger": "tb_logger", // path of tensorboard logger
         "results": "results",
@@ -50,9 +50,9 @@
             "which_dataset": {
                 "name": ["data.prev_dataset", "PainDataset"], // import Dataset() class / function(not recommend) from default file
                 "args":{
-                    "data_root": "/media/ExtHDD01/Dataset/OAI_pain/full/full/ap/*",
-                    "eff_root": "/media/ExtHDD01/Dataset/OAI_pain/full/full/apeff",
-                    "mean_root": "/media/ExtHDD01/Dataset/OAI_pain/full/full/apmean_102323",
+                    "data_root": "/media/ExtHDD01/Dataset/paired_images/womac4/full/a/*",
+                    "eff_root": "/media/ExtHDD01/Dataset/paired_images/womac4/full/seg/aeff",
+                    "mean_root": "/media/ExtHDD01/Dataset/paired_images/womac4/full/gan_results/meanA",
                     "mode": "test",
                     "mask_type": "all" // "all", "mess", "eff"
                 }
@@ -107,7 +107,7 @@
                         "num_head_channels": 16,
                         "res_blocks": 2,
                         "dropout": 0.2,
-                        "image_size": 256
+                        "image_size": 384
                     },
                     "beta_schedule": {
                         "train": {

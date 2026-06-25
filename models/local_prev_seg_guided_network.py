@@ -99,6 +99,10 @@ class Network(BaseNetwork):
     def restoration(self, y_cond, y_t=None, y_0=None, mask=None, sample_num=8, y_prev=None, seg=None, slice=0):
         b, *_ = y_cond.shape
 
+        ''' slice may arrive as a [B] tensor (slice-major batching: every lane shares the same
+            slice index); reduce to a scalar key so prev_image_dict stays a per-lane [B,1,H,W] tensor '''
+        s = int(slice.reshape(-1)[0]) if torch.is_tensor(slice) else int(slice)
+
         assert self.num_timesteps > sample_num, 'num_timesteps must greater than sample_num'
         sample_inter = (self.num_timesteps // sample_num)
 
@@ -107,19 +111,36 @@ class Network(BaseNetwork):
         ret_arr = y_t
         for i in tqdm(reversed(range(0, self.num_timesteps)), desc='sampling loop time step', total=self.num_timesteps):
             t = torch.full((b,), i, device=y_cond.device, dtype=torch.long)
-            if int(slice) == 0:
+            if s == 0:
                 # null guided at first slice
-                y_t = self.p_sample(y_t, t, y_cond=y_cond, y_prev=y_prev, guided_mask=seg)
+                #print((y_prev.min(), y_prev.max()))
+                y_prev = torch.ones_like(y_t) * -0.5
+                y_t = self.p_sample(y_t, t, y_cond=y_cond, y_prev=y_prev, guided_mask=seg)  # if first slice, use y_prev from dataloader
             else:
-                # get prev slice guided
-                y_t = self.p_sample(y_t, t, y_cond=y_cond, y_prev=self.prev_image_dict[int(slice)-1], guided_mask=seg)
+                # get prev slice guided (per-lane: row k == subject k of this slice-major batch)
+                y_t = self.p_sample(y_t, t, y_cond=y_cond, y_prev=self.prev_image_dict[s-1], guided_mask=seg)  # if not the first, use self.prev_image_dict in memory
+            #try:
+            #    y_t = self.p_sample(y_t, t, y_cond=y_cond, y_prev=self.prev_image_dict[int(slice) - 1], guided_mask=seg)
+            #except:
+            #    y_t = self.p_sample(y_t, t, y_cond=y_cond, y_prev=y_prev, guided_mask=seg)
             if mask is not None:
+
+                #y0m, y0x = y_0.min(), y_0.max()
+                #ytm, ytx = y_t.min(), y_t.max()
+
+                #y_0 = (y_0 - y_0.min()) / (y_0.max() - y_0.min())
+                #y_t = (y_t - y_t.min()) / (y_t.max() - y_t.min())
+
                 y_t = y_0 * (1. - mask) + mask * y_t
+
+                #y_0 = y_0 * (y0x - y0m) + y0m
+                #y_t = y_t * (ytx - ytm) + ytm
+
             if i % sample_inter == 0:
                 ret_arr = torch.cat([ret_arr, y_t], dim=0)
 
         # save current slice result for next slice image guided used
-        self.prev_image_dict[int(slice)] = y_t
+        self.prev_image_dict[s] = y_t  # write the current slice result to memory ([B,1,H,W] under batching)
         return y_t, ret_arr
 
     def forward(self, y_0, y_cond=None, mask=None, noise=None, y_prev=None, seg=None):

@@ -50,16 +50,16 @@
             "which_dataset": {
                 "name": ["data.dataset", "PainDataset"], // import Dataset() class / function(not recommend) from default file
                 "args":{
-                    "data_root": "/media/ExtHDD01/Dataset/OAI_pain/full/a/a/*",
-                    "eff_root": "/media/ExtHDD01/Dataset/OAI_pain/full/apeff",
-                    "mean_root": "/media/ExtHDD01/Dataset/OAI_pain/full/apmean_102323",
+                    "data_root": "/media/ExtHDD01/Dataset/paired_images/womac4/full/a/*",
+                    "eff_root": "/media/ExtHDD01/Dataset/paired_images/womac4/full/seg/aeff",
+                    "mean_root": "/media/ExtHDD01/Dataset/paired_images/womac4/full/gan_results/meanA",
                     "mode": "test",
                     "mask_type": "all" // "all", "mess", "eff"
                 }
             },
             "dataloader":{
                 "args":{
-                    "batch_size": 8,
+                    "batch_size": 1,
                     "num_workers": 4,
                     "pin_memory": true
                 }
@@ -119,7 +119,7 @@
                         },
                         "test": {
                             "schedule": "linear",
-                            "n_timestep": 2000,
+                            "n_timestep": 1000,
                             "linear_start": 1e-6,
                             "linear_end": 0.01
                         }

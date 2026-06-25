@@ -59,6 +59,7 @@ def main_worker(gpu, ngpus_per_node, opt):
             if opt['phase'] == 'train':
                 model.train()
             else:
+                print('running test')
                 model.test(running_time)
     finally:
         phase_writer.close()
@@ -72,7 +73,11 @@ if __name__ == '__main__':
     parser.add_argument('-gpu', '--gpu_ids', type=str, default=None)
     parser.add_argument('-d', '--debug', action='store_true')
     parser.add_argument('-P', '--port', default='21012', type=str)
-    
+    parser.add_argument('--index', type=str)
+    parser.add_argument('--roi', type=int, nargs=4, default=None,
+                        metavar=('R0', 'R1', 'C0', 'C1'),
+                        help='Run inpainting on rows[R0:R1] cols[C0:C1] only; paste back into the full-frame output')
+
     ''' parser configs '''
     args = parser.parse_args()
     opt = Praser.parse(args)
@@ -93,3 +98,5 @@ if __name__ == '__main__':
     else:
         opt['world_size'] = 1
         main_worker(0, 1, opt)
+
+# python run.py -p test -c config/finalized/pain-prev-seg-spade-division.json -gpu 1

@@ -139,6 +139,7 @@ class Palette(BaseModel):
         self.netG.eval()
         self.val_metrics.reset()
         with torch.no_grad():
+            print(len(self.val_loader))
             for val_data in tqdm.tqdm(self.val_loader):
                 self.set_input(val_data)
                 if self.opt['distributed']:
@@ -175,8 +176,10 @@ class Palette(BaseModel):
         self.netG.eval()
         self.test_metrics.reset()
         with torch.no_grad():
+            print(len(self.phase_loader))
             for phase_data in tqdm.tqdm(self.phase_loader):
                 self.set_input(phase_data)
+                print(self.task)
                 if self.opt['distributed']:
                     if self.task in ['inpainting', 'uncropping']:
                         self.output, self.visuals = self.netG.module.restoration(self.cond_image, y_t=self.cond_image,

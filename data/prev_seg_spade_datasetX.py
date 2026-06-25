@@ -11,6 +11,7 @@ import tifffile as tiff
 import random
 import torch.nn as nn
 import torch.nn.functional as F
+import numpy as np
 
 # from model.unet import Unet
 
@@ -65,8 +66,10 @@ class PainDataset(data.Dataset):
             self.imgs = imgs[:]
 
         if mode == 'test':
-            ids = [i + x for i in [1219, 1242, 2691, 5589, 6900, 9246, 9338, 9522] for x in range(23)]
-            # ids = [i * 23 + x for i in [y for y in range(0, 50)] for x in range(23)]
+            #ids = [i + x for i in [1219, 1242, 2691, 5589, 6900, 9246, 9338, 9522] for x in range(23)]
+            #ids = [i * 23 + x for i in [y for y in range(0, 200)] for x in range(23)]
+            ids = np.load('test_index.npy')
+            ids = [i * 23 + x for i in [y for y in ids] for x in range(23)]
             self.imgs = [imgs[i] for i in ids]
         self.tfs = A.Compose([
             A.Resize(width=image_size[0], height=image_size[1]),
@@ -75,7 +78,7 @@ class PainDataset(data.Dataset):
 
         self.image_size = image_size
 
-        self.model = torch.load('submodels/atten_0706.pth', map_location='cpu').eval()
+        self.model = torch.load('/media/ExtHDD01/logs/painlog/Trained_10/atten_0706.pth', map_location='cpu').eval()
         self.kernal_size = 13
         self.conv = nn.Conv2d(1,1,self.kernal_size,1,self.kernal_size//2)
         self.conv.weight = nn.Parameter(torch.ones(1, 1, self.kernal_size, self.kernal_size))
@@ -88,7 +91,7 @@ class PainDataset(data.Dataset):
 
     def __getitem__(self, index):
         ret = {}
-        path = self.imgs[index]
+        path = self.imgs[index]   # indexL 0 : 23*N
         id = path.split("/")[-1]
         slice = path.split('_')[-1].split('.')[0]
 
@@ -96,12 +99,12 @@ class PainDataset(data.Dataset):
         img = (img - img.min()) / (img.max() - img.min())
         img = (img - 0.5) / 0.5
 
-        if int(slice) - 1 >= 0:
+        if int(slice) - 1 >= 0:  # if not first slice
             prev_img = tiff.imread(path.replace(f'_{slice}.', f'_{str(int(slice) - 1).zfill(3)}.'))
             prev_img = (prev_img - prev_img.min()) / (prev_img.max() - prev_img.min())
             prev_img = (prev_img - 0.5) / 0.5
         else:
-            prev_img = np.zeros(img.shape)
+            prev_img = np.zeros(img.shape) # if first slice
             # prev_img = img
 
         transformed = self.tfs(image=img)

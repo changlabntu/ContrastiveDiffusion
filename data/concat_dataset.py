@@ -78,7 +78,7 @@ class PainDataset(data.Dataset):
         ])
         self.image_size = image_size
 
-        self.model = torch.load('submodels/80.pth', map_location='cpu').eval()
+        self.model = torch.load('/media/ExtHDD01/logs/painlog/Trained_10/80.pth', map_location='cpu').eval()
         # First blur kernal for effusion
         self.kernal_size = 13
         self.conv = nn.Conv2d(1,1,self.kernal_size,1,self.kernal_size//2)

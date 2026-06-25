@@ -6,6 +6,7 @@ def create_model(**cfg_model):
     logger = cfg_model['logger']
 
     model_opt = opt['model']['which_model']
+    print(model_opt)
     model_opt['args'].update(cfg_model)
     model = init_obj(model_opt, logger, default_file_name='models.model', init_type='Model')
 

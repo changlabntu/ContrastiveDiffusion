@@ -1,0 +1,109 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+A research fork of **Palette: Image-to-Image Diffusion Models**, adapted for OAI knee-MRI
+pain-related image synthesis (inpainting-style generation conditioned on segmentation masks).
+The repo contains a family of progressively more complex diffusion model variants that all
+share one config-driven training/inference engine.
+
+## Running
+
+Single entry point for both training and inference is `run.py`:
+
+```bash
+python run.py -c <config.json> -p train          # train
+python run.py -c <config.json> -p test  -gpu 0   # inference (-gpu overrides gpu_ids in JSON)
+python run.py -c <config.json> -p train -d       # debug mode (smaller dataset, frequent val)
+python run.py -c <config.json> -b 8              # override batch size
+```
+
+- `-gpu` accepts a comma list (`-gpu 0,1`); >1 GPU auto-enables `DistributedDataParallel` via `torch.multiprocessing.spawn`.
+- `inference.sh [gpu_id]` reproduces test runs for all finalized models in sequence.
+- Evaluate generated vs. ground-truth images with `eval.py` (FID, IS, SSIM/MS-SSIM, LPIPS, Dice/IoU):
+  `python eval.py -s <ground_truth_dir> -d <generated_dir>`.
+
+No build step, no test suite, no linter. `requirements.txt` lists deps (PyTorch, clean-fid, tensorboardX, opencv).
+
+## The config system (most important thing to understand)
+
+Everything is wired through JSON configs that are parsed in `core/praser.py::parse()`. Key behaviors:
+
+- **JSON configs use `//` comments.** The parser strips everything after `//` line-by-line before
+  `json.loads`, so standard JSON tooling will choke on these files — edit them as text.
+- **Dynamic class loading via `["module.path", "ClassName"]` name lists.** `init_obj()` in
+  `core/praser.py` does `importlib.import_module(name[0])` then `getattr(module, name[1])` and
+  instantiates with the config's `args`. This is how datasets, models, networks, losses, and
+  metrics are all selected. A bare string name falls back to a `default_file_name`
+  (`data.dataset`, `models.model`, `models.network`, `models.loss`, `models.metric`).
+  **To swap a model/dataset, you change the `name` list in the config — not the code.**
+- The four pluggable model pieces live under `opt['model']`: `which_model` (the trainer/`Palette`
+  class), `which_networks` (the UNet + diffusion wrapper), `which_losses`, `which_metrics`.
+- `resume_state` is a **literal path prefix**, not a directory. Setting it to `.../checkpoint/135`
+  loads `135_Network.pth`, `135_ema.pth`, and `135.state`.
+- On every run, `parse()` **copies a code backup** (`config/`, `models/`, `core/`, `data/`, plus
+  top-level `.py`/`.sh`) into `{base_dir}/{exp_name}/code/`. If the experiment folder already
+  exists it prints a warning and continues — reusing an `exp_name` is allowed but mixes outputs.
+- Output goes to `{path.base_dir}/{path.exp_name}/{results,checkpoint,tb_logger,code}/`.
+- **Canonical output location:** all runs should write to
+  `/media/ghc/Ghc_data3/OAI_diffusion_final/Diffusion_out/` — set `path.base_dir` to this in
+  every config. Give each run a descriptive `path.exp_name` so results are self-identifying,
+  e.g. `dualE_SPADE_Decoder_train`, `vanilla`, `3d_model`, `dualE_SPADE_roi128_batch32`
+  (model + variant + notable settings). Generated images land under
+  `{base_dir}/{exp_name}/results/<phase>/<epoch>/<running_time>/{GT,Out,Mask}/<subject>_<slice>.tif`.
+  Do not leave outputs in `/tmp`/scratch or AWS paths (`/home/ubuntu/...`); repoint `base_dir`
+  to the canonical drive before a real run.
+- Config paths are absolute and machine-specific (this workstation `/media/ExtHDD01/...` vs. the
+  AWS box `/home/ubuntu/Data/...`). See `docs/INFERENCE.md` for the exact per-model checkpoint
+  and dataset paths and the local-vs-AWS repoint table.
+
+## Architecture / control flow
+
+`run.py::main_worker` orchestrates a fixed pipeline, each step resolved from config via `init_obj`:
+
+1. `data/__init__.py::define_dataloader` → builds dataset (`define_dataset`) + train/val split
+   (`subset_split`, controlled by `validation_split`) + `DataLoader` (with `DistributedSampler` if distributed).
+2. `models/__init__.py::define_network / define_loss / define_metric` → build the network list, losses, metrics.
+3. `models/__init__.py::create_model` → builds the trainer, injecting loaders/losses/metrics/logger/writer.
+4. `model.train()` or `model.test()`.
+
+The trainer hierarchy: `core/base_model.py::BaseModel` (epoch/iter loop, checkpoint save/restore,
+EMA scaffolding) → concrete trainers like `models/model.py::Palette` and
+`models/prev_seg_guided_model.py` (the diffusion forward/reverse, sampling, EMA model `netG_EMA`).
+The network (e.g. `models/local_prev_seg_guided_network.py::Network`) wraps a UNet from
+`models/guided_diffusion_modules/` plus the beta/noise schedule.
+
+## The model variants (config → model → UNet)
+
+The variants differ by which dataset/model/network/UNet trio the config selects. The
+canonical, runnable set lives in `config/finalized/`:
+
+| Variant | Config | Model module | UNet |
+|---|---|---|---|
+| 1. Vanilla Palette | `pain.json` | `models.model` | `guided_diffusion_modules/unet.py` |
+| 2. DualE | `pain-prev.json` | `models.local_prev_guided_network` | `guided_unet.py` |
+| 3. DualE + SPADE | `pain-prev-seg-spade.json` | `models.local_prev_seg_guided_network` | `guided_spade_EnD_unet.py` |
+| 4. DualE + SPADE + division | `pain-prev-seg-spade-division.json` | (SPADE model, division dataset) | `guided_spade_EnD_unet.py` |
+| 5. 3D (Med-DDPM) | `3D_model.json` | `models.3D_network` | `medddpm_unet.py` |
+
+There is also a contrastive/classifier-free variant (`local_prev_seg_guided_network_free`,
+`guided_spade_EnD_unet_free.py`) noted in the README as not performing well.
+
+Config directories: `config/finalized/` (curated, used by `inference.sh`), `config/local/`,
+`config/online/`, `config/runpod/` are machine-specific variants of the same experiments.
+
+## Datasets
+
+Dataset classes live in `data/` and are selected per-phase via the config `which_dataset` name list.
+Each variant has a matching dataset (`data.dataset`, `data.prev_dataset`,
+`data.prev_seg_spade_datasetA`, `data.prev_seg_spade_dataset_division`, `data.3D_dataset`). They
+take `data_root` (glob), plus mask roots (`eff_root`, `mean_root`) and a `mask_type`
+(`all` / `mess` / `eff` / `pain`). Note the trailing `X`/`A` suffixes on
+`prev_seg_spade_dataset*` files distinguish near-identical experiment variants.
+
+## Further docs
+
+`docs/INFERENCE.md` (per-model checkpoints, paths, machine notes), `docs/INFERENCE_ROI.md`,
+`docs/IMPROVE1.md`, `docs/innovation.md`.

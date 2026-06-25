@@ -106,7 +106,7 @@
                         "num_head_channels": 16,
                         "res_blocks": 1,
                         "dropout": 0.2,
-                        "image_size": 256
+                        "image_size": 384
                     },
                     "beta_schedule": {
                         "train": {

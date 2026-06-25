@@ -73,6 +73,31 @@ class Palette(BaseModel):
         self.batch_size = len(data['path'])
         self.one_hot_seg = self.set_device(data['one_hot_seg'])
 
+    def _restoration(self, net):
+        """ run restoration, optionally cropped to opt['roi'] for speed, pasted back into the full frame """
+        roi = self.opt['roi']
+        if roi is None:
+            return net.restoration(self.cond_image, y_t=self.cond_image, y_0=self.gt_image,
+                                   mask=self.mask, sample_num=self.sample_num, y_prev=self.prev_image,
+                                   slice=self.slice, seg=self.one_hot_seg)
+
+        r0, r1, c0, c1 = roi
+        h, w = self.gt_image.shape[-2:]
+        assert 0 <= r0 < r1 <= h and 0 <= c0 < c1 <= w, \
+            'roi {} out of bounds for {}x{} frame'.format(roi, h, w)
+        assert (r1 - r0) % 8 == 0 and (c1 - c0) % 8 == 0, \
+            'roi side lengths must be divisible by 8, got {}x{}'.format(r1 - r0, c1 - c0)
+
+        crop = lambda x: None if x is None else x[..., r0:r1, c0:c1].contiguous()
+        out_c, vis = net.restoration(crop(self.cond_image), y_t=crop(self.cond_image),
+                                     y_0=crop(self.gt_image), mask=crop(self.mask),
+                                     sample_num=self.sample_num, y_prev=crop(self.prev_image),
+                                     slice=self.slice, seg=crop(self.one_hot_seg))
+        ''' full frame stays the original everywhere except the regenerated box '''
+        output = self.gt_image.clone()
+        output[..., r0:r1, c0:c1] = out_c
+        return output, vis
+
     def get_current_visuals(self, phase='train'):
         dict = {
             'gt_image': (self.gt_image.detach()[:].float().cpu() + 1) / 2,
@@ -93,14 +118,17 @@ class Palette(BaseModel):
         ret_path = []
         ret_result = []
         for idx in range(self.batch_size):
+
             ret_path.append('GT_{}'.format(self.path[idx]))
             ret_result.append(self.gt_image[idx].detach().float().cpu())
 
-            ret_path.append('Process_{}'.format(self.path[idx]))
-            ret_result.append(self.visuals[idx::self.batch_size].detach().float().cpu())
+            #ret_path.append('Process_{}'.format(self.path[idx]))
+            #ret_result.append(self.visuals[idx:-1:23].detach().float().cpu())
+            #print(self.visuals[idx:25:self.batch_size].detach().float().cpu().shape)
 
             ret_path.append('Out_{}'.format(self.path[idx]))
-            ret_result.append(self.visuals[idx - self.batch_size].detach().float().cpu())
+            ret_result.append(self.output[idx].detach().float().cpu())
+            #print(self.visuals[idx - self.batch_size].detach().float().cpu().shape)
 
         if self.task in ['inpainting', 'uncropping']:
             ret_path.extend(['Mask_{}'.format(name) for name in self.path])
@@ -144,23 +172,11 @@ class Palette(BaseModel):
         with torch.no_grad():
             for val_data in tqdm.tqdm(self.val_loader):
                 self.set_input(val_data)
-                if self.opt['distributed']:
-                    if self.task in ['inpainting', 'uncropping']:
-                        self.output, self.visuals = self.netG.module.restoration(self.cond_image, y_t=self.cond_image,
-                                                                                 y_0=self.gt_image, mask=self.mask,
-                                                                                 sample_num=self.sample_num, y_prev=self.prev_image,
-                                                                                 slice=self.slice, seg=self.one_hot_seg)
-                    else:
-                        self.output, self.visuals = self.netG.module.restoration(self.cond_image,
-                                                                                 sample_num=self.sample_num)
+                net = self.netG.module if self.opt['distributed'] else self.netG
+                if self.task in ['inpainting', 'uncropping']:
+                    self.output, self.visuals = self._restoration(net)
                 else:
-                    if self.task in ['inpainting', 'uncropping']:
-                        self.output, self.visuals = self.netG.restoration(self.cond_image, y_t=self.cond_image,
-                                                                          y_0=self.gt_image, mask=self.mask,
-                                                                          sample_num=self.sample_num, y_prev=self.prev_image,
-                                                                          slice=self.slice, seg=self.one_hot_seg)
-                    else:
-                        self.output, self.visuals = self.netG.restoration(self.cond_image, sample_num=self.sample_num)
+                    self.output, self.visuals = net.restoration(self.cond_image, sample_num=self.sample_num)
 
                 self.iter += self.batch_size
                 self.writer.set_iter(self.epoch, self.iter, phase='val')
@@ -180,26 +196,15 @@ class Palette(BaseModel):
         self.netG.eval()
         self.test_metrics.reset()
         with torch.no_grad():
+            print(len(self.phase_loader))
             for phase_data in tqdm.tqdm(self.phase_loader):
                 self.set_input(phase_data)
-                if self.opt['distributed']:
-                    if self.task in ['inpainting', 'uncropping']:
-                        self.output, self.visuals = self.netG.module.restoration(self.cond_image, y_t=self.cond_image,
-                                                                                 y_0=self.gt_image, mask=self.mask,
-                                                                                 sample_num=self.sample_num, y_prev=self.prev_image,
-                                                                                 slice=self.slice, seg=self.one_hot_seg
-                                                                                 )
-                    else:
-                        self.output, self.visuals = self.netG.module.restoration(self.cond_image,
-                                                                                 sample_num=self.sample_num)
+                print(self.task)
+                net = self.netG.module if self.opt['distributed'] else self.netG
+                if self.task in ['inpainting', 'uncropping']:
+                    self.output, self.visuals = self._restoration(net)
                 else:
-                    if self.task in ['inpainting', 'uncropping']:
-                        self.output, self.visuals = self.netG.restoration(self.cond_image, y_t=self.cond_image,
-                                                                          y_0=self.gt_image, mask=self.mask,
-                                                                          sample_num=self.sample_num, y_prev=self.prev_image,
-                                                                          slice=self.slice, seg=self.one_hot_seg)
-                    else:
-                        self.output, self.visuals = self.netG.restoration(self.cond_image, sample_num=self.sample_num)
+                    self.output, self.visuals = net.restoration(self.cond_image, sample_num=self.sample_num)
 
                 self.iter += self.batch_size
                 self.writer.set_iter(self.epoch, self.iter, phase='test')
@@ -224,19 +229,9 @@ class Palette(BaseModel):
         self.netG.eval()
         with torch.no_grad():
             self.set_input(phase_data)
-            if self.opt['distributed']:
-                if self.task in ['inpainting', 'uncropping']:
-                    self.output, self.visuals = self.netG.module.restoration(self.cond_image, y_t=self.cond_image,
-                                                                             y_0=self.gt_image, mask=self.mask,
-                                                                             sample_num=self.sample_num, y_prev=self.prev_image,
-                                                                             slice=self.slice, seg=self.one_hot_seg
-                                                                             )
-            else:
-                if self.task in ['inpainting', 'uncropping']:
-                    self.output, self.visuals = self.netG.restoration(self.cond_image, y_t=self.cond_image,
-                                                                      y_0=self.gt_image, mask=self.mask,
-                                                                      sample_num=self.sample_num, y_prev=self.prev_image,
-                                                                      slice=self.slice, seg=self.one_hot_seg)
+            net = self.netG.module if self.opt['distributed'] else self.netG
+            if self.task in ['inpainting', 'uncropping']:
+                self.output, self.visuals = self._restoration(net)
         return self.output
 
     def load_networks(self):

@@ -747,6 +747,7 @@ class UNet(nn.Module):
         h = h.type(x.dtype)
         return self.out(h)
 
+
 if __name__ == '__main__':
     b, c, h, w = 3, 3, 64, 64
     timsteps = 100
