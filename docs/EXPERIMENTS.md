@@ -88,3 +88,50 @@ Relevant flags (all on `run.py`, threaded by `inference_roi.py`):
 - `--exp_name <name>` — override `path.exp_name` so one config serves multiple runs.
 
 Outputs: `/home/ghc/oai_diffusion_out_2026/<exp_name>/results/{GT,Out,Mask}/` (flat layout).
+
+## Section B — Changes vs the baseline SPADE model (#3)
+
+Same checkpoint and network weights throughout — these are **inference/pipeline** changes, not
+a retrained model. Reachable only through model #3's pipeline; the shared #3/#4 trainer/network
+edits are backward-compatible (no-ops without `--roi` and at batch_size 1, except the `prev_init`
+default which is now 0). Models #1/#2/#5 are untouched.
+
+### B.1 Inference capability
+
+- **ROI inpainting** (`--roi R0 R1 C0 C1`): crop the lesion region, run diffusion only on the
+  crop, paste back into the full 384 frame — outside the box stays bit-identical to the original.
+  ~7× faster at 128² (see Section A).
+- **Soft ROI edge** (`--mask_edge soft`): distance-transform feather applied **after** the crop,
+  so the mask tapers to 0 at the ROI box boundary → seamless paste-back. Essentially free. Brings
+  model #4's "division" mask shaping into the ROI pipeline (see A.3).
+- **`--prev_init <float>`**: first-slice prev-guidance constant is now configurable; **default
+  0.0** (matches #3's training dataset) instead of the old hard-coded **−0.5**.
+- **Exact-mask output**: `results/Mask/` now holds the actual blend mask (cropped + feathered,
+  0 outside the ROI), not the pre-processing masked image — directly shows which pixels were
+  regenerated and with what weight.
+
+### B.2 Throughput / scale
+
+- **Volume batching**: slice-major dataset so one batch = N subjects marching through slices
+  0–22 in lockstep; `prev_image_dict` made per-lane batch-safe. ~7–8× GPU throughput by
+  amortizing per-step launch overhead.
+- **Seg/mask precompute + cached dataset**: the per-slice `atten_0706.pth` CNN (~140 ms/slice on
+  CPU, the dataloading bottleneck) is precomputed once to `seg/newmask`; the cached dataset just
+  loads it → ~21× faster dataloading.
+
+### B.3 Config / I/O
+
+- **`--exp_name`** override so one config drives multiple runs.
+- One permanent config `config/finalized/pain-prev-seg-spade-batched.json` (cached + batched +
+  SSD output).
+- All configs' output `base_dir` → SSD `/home/ghc/oai_diffusion_out_2026/`.
+- **Flat results layout**: `results/{GT,Out,Mask}/<file>` (dropped `<phase>/<epoch>/<run>/`) —
+  applies to all models.
+- `image_size` 256→384 in configs (was a dead UNet arg).
+- Fixed a latent crash: `VisualWriter.close()` when tensorboard is off.
+
+### B.4 Tooling / docs
+
+- `data/util/precompute_seg.py` — GPU-batched seg caching.
+- `inference_roi.py` — full-vs-ROI / soft-vs-hard benchmark harness.
+- `docs/EXPERIMENTS.md` (this file), `CLAUDE.md`.
