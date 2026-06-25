@@ -47,14 +47,14 @@ Everything is wired through JSON configs that are parsed in `core/praser.py::par
   top-level `.py`/`.sh`) into `{base_dir}/{exp_name}/code/`. If the experiment folder already
   exists it prints a warning and continues — reusing an `exp_name` is allowed but mixes outputs.
 - Output goes to `{path.base_dir}/{path.exp_name}/{results,checkpoint,tb_logger,code}/`.
-- **Canonical output location:** all runs should write to
-  `/media/ghc/Ghc_data3/OAI_diffusion_final/Diffusion_out/` — set `path.base_dir` to this in
-  every config. Give each run a descriptive `path.exp_name` so results are self-identifying,
+- **Canonical output location:** all runs write to the local SSD
+  `/home/ghc/oai_diffusion_out_2026/` (NVMe — fast result I/O; every config's `path.base_dir`
+  points here). Give each run a descriptive `path.exp_name` so results are self-identifying,
   e.g. `dualE_SPADE_Decoder_train`, `vanilla`, `3d_model`, `dualE_SPADE_roi128_batch32`
   (model + variant + notable settings). Generated images land under
   `{base_dir}/{exp_name}/results/<phase>/<epoch>/<running_time>/{GT,Out,Mask}/<subject>_<slice>.tif`.
-  Do not leave outputs in `/tmp`/scratch or AWS paths (`/home/ubuntu/...`); repoint `base_dir`
-  to the canonical drive before a real run.
+  Do not leave outputs in `/tmp`/scratch or AWS paths (`/home/ubuntu/...`); keep `base_dir` on
+  the SSD. (Older runs live on `/media/ghc/Ghc_data3/OAI_diffusion_final/Diffusion_out/`.)
 - Config paths are absolute and machine-specific (this workstation `/media/ExtHDD01/...` vs. the
   AWS box `/home/ubuntu/Data/...`). See `docs/INFERENCE.md` for the exact per-model checkpoint
   and dataset paths and the local-vs-AWS repoint table.

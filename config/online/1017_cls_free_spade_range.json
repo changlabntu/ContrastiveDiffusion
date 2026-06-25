@@ -5,7 +5,7 @@
     "finetune_norm": false,
 
     "path": {
-        "base_dir": "/workspace/Palette/logs",
+        "base_dir": "/home/ghc/oai_diffusion_out_2026/",
         "code": "code",
         "tb_logger": "tb_logger",
         "results": "results",

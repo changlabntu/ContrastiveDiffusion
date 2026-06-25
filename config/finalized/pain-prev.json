@@ -6,7 +6,7 @@
 
     "path": { //set every part file path
         //"base_dir": "/media/ExtHDD01/logs/palette-logs/", // base path for all log except resume_state
-        "base_dir": "/media/ghc/Ghc_data3/OAI_diffusion_final/Diffusion_out/",
+        "base_dir": "/home/ghc/oai_diffusion_out_2026/",
         "code": "code", // code backup
         "tb_logger": "tb_logger", // path of tensorboard logger
         "results": "results",
