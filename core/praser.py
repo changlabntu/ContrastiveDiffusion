@@ -107,6 +107,8 @@ def parse(args):
         opt['datasets'][opt['phase']]['dataloader']['args']['batch_size'] = args.batch
     if getattr(args, 'roi', None) is not None:
         opt['roi'] = args.roi  # [r0, r1, c0, c1], numpy-style half-open slices
+    if getattr(args, 'exp_name', None) is not None:
+        opt['path']['exp_name'] = args.exp_name  # override config exp_name (one config, many runs)
 
     ''' set cuda environment '''
     if len(opt['gpu_ids']) > 1:

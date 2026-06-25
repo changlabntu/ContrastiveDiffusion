@@ -77,6 +77,8 @@ if __name__ == '__main__':
     parser.add_argument('--roi', type=int, nargs=4, default=None,
                         metavar=('R0', 'R1', 'C0', 'C1'),
                         help='Run inpainting on rows[R0:R1] cols[C0:C1] only; paste back into the full-frame output')
+    parser.add_argument('--exp_name', type=str, default=None,
+                        help='Override path.exp_name from the config (lets one config serve multiple runs)')
 
     ''' parser configs '''
     args = parser.parse_args()
