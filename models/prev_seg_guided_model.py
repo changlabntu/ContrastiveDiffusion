@@ -96,18 +96,24 @@ class Palette(BaseModel):
 
     def _restoration(self, net):
         """ run restoration, optionally cropped to opt['roi'] for speed, pasted back into the full
-            frame. With opt['mask_edge']=='soft', the mask is feathered AFTER the crop so the ROI
-            box edge blends continuously (no rectangular seam). """
+            frame. Option A soft edge: the diffusion ALWAYS samples with the BINARY mask (a soft
+            mask in the per-step blend injects clean y_0 at the wrong noise level -> dark/noisy band);
+            when opt['mask_edge']=='soft', the feathered mask is applied ONLY to the final composite,
+            so the patch is hard-quality and the ROI/lesion edge blends continuously. """
         roi = self.opt['roi']
         soft = self.opt['mask_edge'] == 'soft'
         prev_init = self.opt['prev_init'] if self.opt['prev_init'] is not None else 0.0  # first-slice null value
 
         if roi is None:
-            mask = feather_mask(self.mask) if (soft and self.mask is not None) else self.mask
-            self.used_mask = mask  # exact mask fed to the blend (full frame, possibly feathered)
-            return net.restoration(self.cond_image, y_t=self.cond_image, y_0=self.gt_image,
-                                   mask=mask, sample_num=self.sample_num, y_prev=self.prev_image,
-                                   slice=self.slice, seg=self.one_hot_seg, prev_init=prev_init)
+            out, vis = net.restoration(self.cond_image, y_t=self.cond_image, y_0=self.gt_image,
+                                       mask=self.mask, sample_num=self.sample_num, y_prev=self.prev_image,
+                                       slice=self.slice, seg=self.one_hot_seg, prev_init=prev_init)
+            self.used_mask = self.mask
+            if soft and self.mask is not None:
+                m_soft = feather_mask(self.mask)               # feather only the final composite
+                out = (1.0 - m_soft) * self.gt_image + m_soft * out
+                self.used_mask = m_soft
+            return out, vis
 
         r0, r1, c0, c1 = roi
         h, w = self.gt_image.shape[-2:]
@@ -117,21 +123,25 @@ class Palette(BaseModel):
             'roi side lengths must be divisible by 8, got {}x{}'.format(r1 - r0, c1 - c0)
 
         crop = lambda x: None if x is None else x[..., r0:r1, c0:c1].contiguous()
-        mask_c = crop(self.mask)
-        if soft and mask_c is not None:
-            mask_c = feather_mask(mask_c)          # feather the CROPPED mask -> continuous ROI edge
+        mask_c = crop(self.mask)                                # BINARY mask for sampling (hard)
         out_c, vis = net.restoration(crop(self.cond_image), y_t=crop(self.cond_image),
                                      y_0=crop(self.gt_image), mask=mask_c,
                                      sample_num=self.sample_num, y_prev=crop(self.prev_image),
                                      slice=self.slice, seg=crop(self.one_hot_seg), prev_init=prev_init)
-        ''' full frame stays the original everywhere except the regenerated box '''
+        ''' composite into the full frame; soft -> feather the patch into gt at this final blend only '''
+        blend_c = mask_c
+        if soft and mask_c is not None:
+            blend_c = feather_mask(mask_c)                      # 0 at lesion + box edge -> continuous
         output = self.gt_image.clone()
-        output[..., r0:r1, c0:c1] = out_c
-        ''' exact mask used: 0 outside the ROI, the cropped+feathered mask inside the box '''
+        if blend_c is None:
+            output[..., r0:r1, c0:c1] = out_c
+        else:
+            output[..., r0:r1, c0:c1] = (1.0 - blend_c) * crop(self.gt_image) + blend_c * out_c
+        ''' exact mask used in the final composite: 0 outside the ROI '''
         self.used_mask = None
-        if mask_c is not None:
+        if blend_c is not None:
             self.used_mask = torch.zeros_like(self.mask)
-            self.used_mask[..., r0:r1, c0:c1] = mask_c
+            self.used_mask[..., r0:r1, c0:c1] = blend_c
         return output, vis
 
     def get_current_visuals(self, phase='train'):

@@ -76,23 +76,37 @@ Supporting micro-benchmarks:
 
 A hard binary mask cropped to the ROI can leave a visible rectangular seam where the regenerated
 patch meets the untouched surroundings (whenever the lesion mask reaches the box border). The
-soft-edge option removes this by feathering the mask **after** the crop so it tapers to ~0 at the
-ROI boundary — the patch then blends continuously into the full frame.
+soft-edge option removes this with a feathered mask — but **where** the feather is applied matters.
 
-Order matters: **crop first, then soften.** Softening the full-frame mask and *then* cropping can
-slice through it and reintroduce a hard edge at the box border.
+**Why not feather the per-step diffusion blend.** The reverse loop updates each step as
+`y_t = (1−m)·y₀ + m·ŷ_t` with *clean* `y₀`. For a binary `m` this is safe (the kept region is
+either discarded next step or is a valid sample). For a fractional `m`, `predict_start_from_noise`
+sees a pixel that is neither: the clean term contributes `(1−m)/√γ_t · y₀`, and `1/√γ_t` is huge at
+high noise (early steps), so `ŷ₀` blows up → `clamp(−1,1)` saturates (dark) and the error compounds
+over steps → a dark, noisy feather band. (Measured: ~1.4% dark pixels + inflated std.)
 
-Per (cropped) mask, in `models/prev_seg_guided_model.py::feather_mask`:
+**Option A — sample hard, feather only at the final composite (current implementation).** The
+diffusion *always* samples with the BINARY mask (hard-quality patch, no per-step corruption); the
+feather is applied once, to the paste-back:
 
-1. binarize the cropped mask `m` (0/1)
-2. zero-pad by 1 px, distance-transform (`scipy.ndimage.distance_transform_edt`), unpad —
-   the pad makes pixels touching the crop boundary measure distance to "outside", so they
-   feather toward 0 → **continuous ROI edge even when the lesion fills the box**
-3. normalize to 0–1, clip the interior plateau at `0.3`, renormalize to 0–1
+```
+out = restoration(..., mask = binary)                 # hard sampling
+output[box] = (1 − m_soft)·gt[box] + m_soft·out       # feathered composite (continuous edge)
+```
 
-Result: 0 at the lesion boundary *and* the box edge, ramping to 1 in the interior. The diffusion
-blend `y_0·(1−mask) + mask·y_t` then composites the patch with a feathered border. This is the
-inference-time "division" mask shaping from model #4, brought to the ROI pipeline.
+`m_soft = feather_mask(binary_cropped_mask)` in `models/prev_seg_guided_model.py`:
+
+1. binarize the cropped mask (0/1)
+2. zero-pad by 1 px, `scipy.ndimage.distance_transform_edt`, unpad — the pad makes pixels touching
+   the crop boundary feather toward 0 → **continuous ROI edge even when the lesion fills the box**
+3. normalize to 0–1, clip the interior plateau at `0.3`, renormalize to 0–1 (0 at the lesion + box
+   edge, ramping to 1 in the interior)
+
+This gives a continuous boundary with a clean patch. Verified vs the buggy per-step variant
+(regenerated region): dark-pixel fraction 1.4% → **0.3%**, std 0.225 → 0.199 (toward GT 0.244).
+An alternative (RePaint-style: blend the per-step loop against the *noised* `y₀`,
+`y_t = (1−m)·q_sample(y₀,t) + m·ŷ_t`) keeps the noise schedule consistent and would allow a genuine
+soft sampling boundary, at the cost of a more invasive change.
 
 ### A.4 Reproduce
 
