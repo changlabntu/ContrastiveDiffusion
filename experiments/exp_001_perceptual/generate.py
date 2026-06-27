@@ -99,8 +99,11 @@ def main():
     if bad:
         sys.exit(f"unknown model keys: {bad}; valid: {registry.ORDER}")
 
-    # resolve smoke-vs-full defaults
-    steps = args.steps if args.steps is not None else (10 if args.smoke else 200)
+    # per-model steps: --steps overrides; smoke forces 10; else each model's registry budget.
+    def steps_for(key):
+        if args.steps is not None:
+            return args.steps
+        return 10 if args.smoke else registry.test_steps(key)
     nsub = args.nsub if args.nsub is not None else (2 if args.smoke else 10)
     limit = 2 if args.smoke else args.limit           # None => all 100
 
@@ -121,12 +124,14 @@ def main():
         winner_subjects = CANON_SUBJECTS              # all 100, chunked
         baseline_subjects = "default"                 # all 100 in one run
 
-    print(f"== exp 1 generation | steps={steps} gpu={args.gpu} nsub={nsub} "
+    steps_note = "--steps override" if args.steps is not None else ("smoke=10" if args.smoke else "per-model registry")
+    print(f"== exp 1 generation | steps={steps_note} gpu={args.gpu} nsub={nsub} "
           f"models={keys} exp_id={exp_id} {'(DRY RUN)' if args.dry_run else ''} ==")
     rc = 0
     for key in keys:
+        steps = steps_for(key)
         exp_name = f"{exp_id}_{key}_s{steps}"
-        print(f"\n--- {key}: {registry.get(key)['label']} -> exp_name={exp_name} ---")
+        print(f"\n--- {key}: {registry.get(key)['label']} (steps={steps}) -> exp_name={exp_name} ---")
         if key == "winner":
             rc |= run_winner(key, steps, args.gpu, nsub, exp_name, args.dry_run, winner_subjects)
         else:

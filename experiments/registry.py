@@ -30,6 +30,8 @@ MODELS = {
         "config": "config/finalized/pain-prev-seg-spade-batched.json",
         "checkpoint": "/media/ExtHDD01/logs/painlog/Trained_10/dualE_SPADE_Decoder/135",
         "test_dataset": "data.prev_seg_spade_dataset_cached",
+        # acceptable minimum sampling steps (strong conditioning -> low-entropy posterior).
+        "test_steps": 100,
         # ROI = whole frame -> paste-back/feather are no-ops; pure full-frame generation.
         "run_args": ["--roi", "0", "384", "0", "384", "--mask_edge", "soft"],
         # config-only knobs a run script must patch: standardize steps, load all subjects.
@@ -41,6 +43,7 @@ MODELS = {
         "config": "config/finalized/pain.json",
         "checkpoint": "/media/ExtHDD01/logs/painlog/Trained_10/vanilla/checkpoint/60",
         "test_dataset": "data.dataset",
+        "test_steps": 500,  # weak conditioning (masked image only) -> needs a fine trajectory
         "run_args": [],
         "config_overrides": {"n_timestep": None},
         "notes": "",
@@ -50,6 +53,7 @@ MODELS = {
         "config": "config/finalized/pain-prev.json",
         "checkpoint": "/media/ExtHDD01/logs/painlog/Trained_10/dualE/checkpoint/105",
         "test_dataset": "data.prev_dataset",
+        "test_steps": 100,  # prev-slice template via 2nd encoder -> low-entropy refinement
         "run_args": [],
         "config_overrides": {"n_timestep": None},
         "notes": "",
@@ -59,6 +63,7 @@ MODELS = {
         "config": "config/finalized/3D_model.json",
         "checkpoint": "/media/ExtHDD01/logs/painlog/Trained_10/3D/checkpoint/255",
         "test_dataset": "data.3D_dataset",
+        "test_steps": 2000,  # whole-volume gen, no template/seg -> needs the full train budget
         "run_args": [],
         "config_overrides": {"n_timestep": None},
         "notes": "autoregressive volume model; slices compared to the 2D models.",
@@ -74,6 +79,11 @@ def get(key):
 def config_path(key):
     """Absolute path to the model's finalized config."""
     return os.path.join(REPO, MODELS[key]["config"])
+
+
+def test_steps(key):
+    """Acceptable-minimum sampling steps for this model (its native test budget)."""
+    return MODELS[key]["test_steps"]
 
 
 def checkpoint_files(key):
@@ -97,13 +107,13 @@ def validate():
 
 
 if __name__ == "__main__":
-    print(f"{'key':8s} {'label':40s} {'ckpt ok':8s} {'cfg ok':7s} run_args")
+    print(f"{'key':8s} {'label':40s} {'steps':6s} {'ckpt ok':8s} {'cfg ok':7s} run_args")
     for key in ORDER:
         m = MODELS[key]
         ck = checkpoint_files(key)
         ckpt_ok = os.path.isfile(ck["network"]) and os.path.isfile(ck["state"])
         cfg_ok = os.path.isfile(config_path(key))
-        print(f"{key:8s} {m['label']:40s} {str(ckpt_ok):8s} {str(cfg_ok):7s} {' '.join(m['run_args'])}")
+        print(f"{key:8s} {m['label']:40s} {m['test_steps']:<6d} {str(ckpt_ok):8s} {str(cfg_ok):7s} {' '.join(m['run_args'])}")
     probs = validate()
     print()
     if probs:
