@@ -77,6 +77,10 @@ class PainDataset(data.Dataset):
             # honor data_len in test mode too (e.g. 2 subjects * 23 slices = 46 -> 2 subjects)
             if data_len > 0:
                 self.imgs = self.imgs[:int(data_len)]
+            from experiments.common.subject_select import select_test_or_none
+            _sel = select_test_or_none(imgs)  # active only when EXP_SUBJECTS is set
+            if _sel is not None:
+                self.imgs = _sel
 
         self.num_subject = sorted(list(set([ID.rsplit("_", 1)[0] for ID in self.imgs])))
         print('num of sub:  ' + str(len(self.num_subject)))

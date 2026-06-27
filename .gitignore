@@ -1,7 +1,8 @@
 # myself
-experiments/*
+# experiments/ holds experiment CODE (run outputs go to the SSD out dir). Only the
+# per-experiment generated temp (patched configs, subject lists, logs) is ignored.
+experiments/**/_tmp/
 datasets/*
-!experiments/clean.sh
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
