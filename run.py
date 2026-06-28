@@ -106,3 +106,5 @@ if __name__ == '__main__':
     else:
         opt['world_size'] = 1
         main_worker(0, 1, opt)
+
+# python run.py -p test -c config/finalized/pain-prev-seg-spade-division.json -gpu 1

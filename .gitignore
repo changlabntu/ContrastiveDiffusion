@@ -139,5 +139,3 @@ dmypy.json
 submodels/
 config/online/
 to_8_bit.py
-# transient: rewritten by the vanilla 2D test path (data/dataset.py)
-test_ids.npy
