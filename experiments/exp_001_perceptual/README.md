@@ -45,35 +45,6 @@ python -m experiments.exp_001_perceptual.generate --testset --models winner --gp
   write to distinct, non-colliding folders that merge cleanly. The winner's `newmask` seg comes
   from `test/newmask` (assembled, 3-class).
 
-## CLI reference
-
-Every flag (`generate.py`):
-
-```bash
-python -m experiments.exp_001_perceptual.generate \
-  --testset \        # use womac4/test (3D volumes, 745 pool, volume_3d); omit -> full/ 100-pool (2D)
-  --models winner \  # comma list of: winner,vanilla,dualE,3d   (default: all four)
-  --range 0:372 \    # subject slice START:END (0-indexed, end-exclusive); or --limit N (== --range 0:N)
-  --steps 100 \      # override the per-model registry test_steps
-  --nsub 10 \        # winner chunk width == its dataloader batch (memory-bound at 384)
-  --batch 8 \        # baseline batch (vanilla; dualE is force-1; winner uses --nsub instead)
-  --gpu 0 \          # gpu id(s) -> run.py -gpu   ("0" or "0,1")
-  --exp-id test \    # output-folder prefix (default: auto — smoke / test / exp001, + range tag)
-  --smoke \          # 2-subject / 10-step end-to-end sanity check
-  --dry-run          # print the run.py commands, do not execute
-```
-
-**Not on the CLI (hardcoded) — where to change it:**
-
-| Knob | Value | Location |
-|---|---|---|
-| ROI box + `--mask_edge` | `--roi 0 384 0 384 --mask_edge soft` | `registry.py` → winner `run_args` |
-| `prev_init` (the "p") | `0.0` | add `--prev_init X` to winner `run_args` (`registry.py`) |
-| per-model sampling steps | winner 100 / dualE 100 / vanilla 500 / 3D 2000 | `registry.py` `test_steps` (or `--steps` to override) |
-| test roots + `volume_3d` + `slices_per_subject` | womac4/test, 23 | `registry.TEST_SET` (applied by `--testset`) |
-| data / output / checkpoint / atten paths | machine-specific | **`experiments/paths.py`** (or `OAI_*` env vars) |
-| `mask_type` | `pain` | the finalized config (`config/finalized/*.json`) |
-
 ## Outputs
 
 Per model → `/home/ghc/oai_diffusion_out_2026/<exp_id>_<key>_s<steps>/results/{GT,Out,Mask}/<subject>_<slice>.tif`

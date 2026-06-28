@@ -57,9 +57,9 @@ Everything is wired through JSON configs that are parsed in `core/praser.py::par
   `{base_dir}/{exp_name}/results/{GT,Out,Mask}/<subject>_<slice>.tif` (flat — no phase/epoch/run subdirs).
   Do not leave outputs in `/tmp`/scratch or AWS paths (`/home/ubuntu/...`); keep `base_dir` on
   the SSD. (Older runs live on `/media/ghc/Ghc_data3/OAI_diffusion_final/Diffusion_out/`.)
-- Config paths are absolute and machine-specific (this workstation `/media/ExtHDD01/...` vs. the
-  AWS box `/home/ubuntu/Data/...`). See `docs/INFERENCE.md` for the exact per-model checkpoint
-  and dataset paths and the local-vs-AWS repoint table.
+- Config paths are absolute and machine-specific. For the experiments harness, the per-model
+  checkpoints and the test data roots are centralized in `experiments/registry.py` +
+  `experiments/paths.py` (edit those, or set `OAI_*` env vars, to move machines).
 
 ## Architecture / control flow
 
@@ -139,5 +139,6 @@ only generated temp under `experiments/**/_tmp/` is gitignored). Key pieces:
 
 ## Further docs
 
-`docs/INFERENCE.md` (per-model checkpoints, paths, machine notes, test-set layout),
-`docs/INFERENCE_ROI.md`, `docs/MODEL_FEATURES.md`, `docs/EXPERIMENTS.md`.
+`docs/MODEL_FEATURES.md` (per-model architecture), `docs/EXPERIMENTS.md` (CVPR-draft
+contributions + benchmarks). How to run inference: `inference.sh` header +
+`experiments/exp_001_perceptual/README.md`.

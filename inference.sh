@@ -53,7 +53,7 @@
 # -----------------------------------------------------------------------------
 #
 # Per-model details, data layout, and the step-budget rationale:
-#   docs/INFERENCE.md, experiments/exp_001_perceptual/README.md + CONCLUSION.md
+#   CLAUDE.md (Datasets + experiments harness), experiments/exp_001_perceptual/README.md + CONCLUSION.md
 # =============================================================================
 set -euo pipefail
 
