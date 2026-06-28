@@ -90,9 +90,10 @@ def main():
                     help="comma list subset of: " + ",".join(registry.ORDER))
     ap.add_argument("--exp-id", default=None)
     ap.add_argument("--limit", type=int, default=None,
-                    help="use only the first N canonical subjects (default: all 100)")
-    ap.add_argument("--subjects", default=None,
-                    help="explicit subject-list .npy/.txt (overrides --limit; e.g. a GPU shard)")
+                    help="use only the first N subjects of the pool (= --range 0:N)")
+    ap.add_argument("--range", default=None,
+                    help="subject range START:END of the pool (0-indexed, end-exclusive); "
+                         "for GPU fan-out, e.g. --range 0:372 on gpu0 and --range 372:745 on gpu1")
     ap.add_argument("--smoke", action="store_true",
                     help="2-subject, few-step end-to-end check (exp_id=smoke)")
     ap.add_argument("--testset", action="store_true",
@@ -119,25 +120,30 @@ def main():
     canon_file = os.path.join(REPO, "experiments", "common",
                               "subjects_test745.npy" if args.testset else "subjects_100.npy")
 
+    # range START:END (0-indexed, end-exclusive) takes precedence over --limit (= 0:N)
+    rng = None
+    if args.range is not None:
+        a, b = args.range.split(":")
+        rng = (int(a), int(b))
+    elif limit is not None:
+        rng = (0, limit)
+
     base_id = "smoke" if args.smoke else ("test" if args.testset else "exp001")
-    if limit is not None and not args.smoke:
-        base_id = f"{base_id}_n{limit}"               # self-identifying partial run
+    if rng is not None and not args.smoke:
+        base_id = f"{base_id}_r{rng[0]}_{rng[1]}"      # self-identifying; fan-out folders never collide
     exp_id = args.exp_id if args.exp_id is not None else base_id
 
-    if args.subjects is not None:
-        # explicit list (e.g. a per-GPU shard); used as-is for baselines AND winner chunks
-        subs = [str(s) for s in np.load(args.subjects, allow_pickle=True)]
-        winner_subjects = args.subjects
-        baseline_subjects = args.subjects
-        print(f"[{exp_id}] explicit list: {len(subs)} subjects from {args.subjects}: {subs}")
-    elif limit is not None:
-        # first N pool subjects, written to _tmp; used by baselines AND winner chunks
-        subs = [str(s) for s in np.load(canon_file, allow_pickle=True)][:limit]
+    if rng is not None:
+        # slice the pool -> _tmp shard; used by baselines AND winner chunks
+        pool = [str(s) for s in np.load(canon_file, allow_pickle=True)]
+        subs = pool[rng[0]:rng[1]]
+        if not subs:
+            sys.exit(f"--range {rng[0]}:{rng[1]} selects 0 subjects (pool size {len(pool)})")
         subj_file = os.path.join(TMP, f"subjects_{exp_id}.npy")
         np.save(subj_file, np.array(subs, dtype=object))  # tiny; written even in dry-run
         winner_subjects = subj_file
         baseline_subjects = subj_file
-        print(f"[{exp_id}] {len(subs)} subjects (first {limit} of pool): {subs}")
+        print(f"[{exp_id}] subjects[{rng[0]}:{rng[1]}] = {len(subs)} of {len(pool)}: {subs[:3]}{' ...' if len(subs) > 3 else ''}")
     else:
         winner_subjects = canon_file                  # full pool, chunked
         baseline_subjects = canon_file                # full pool in one run

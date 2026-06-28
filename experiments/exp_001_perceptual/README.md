@@ -22,6 +22,10 @@ python -m experiments.exp_001_perceptual.generate --testset --dry-run         # 
 python -m experiments.exp_001_perceptual.generate --testset --gpu 0           # all 4
 python -m experiments.exp_001_perceptual.generate --testset --models winner --gpu 0
 python -m experiments.exp_001_perceptual.generate --testset --limit 5 --models vanilla,dualE --gpu 0
+
+# fan out the 745 across two GPUs (range is 0-indexed, end-exclusive; tiles with no overlap)
+python -m experiments.exp_001_perceptual.generate --testset --models winner --gpu 0 --range 0:372 &
+python -m experiments.exp_001_perceptual.generate --testset --models winner --gpu 1 --range 372:745 &
 ```
 
 - **`--testset`** points the test dataloader at `womac4/test` (subject-level 3D tifs) with
@@ -36,8 +40,10 @@ python -m experiments.exp_001_perceptual.generate --testset --limit 5 --models v
   whole set at 384². Run in chunks of `--nsub` (default 10) subjects — each chunk a per-chunk
   `EXP_SUBJECTS` list with `n_subjects = batch = chunk width`. Outputs accumulate in one
   `exp_name` folder (flat `<subject>_<slice>.tif`, no collisions).
-- Subsetting: `--limit N` (first N subjects) or `--subjects PATH` (explicit shard, for multi-GPU
-  splits). The winner's `newmask` seg comes from `test/newmask` (assembled, 3-class).
+- Subsetting / fan-out: `--limit N` (first N) or `--range START:END` (0-indexed, end-exclusive).
+  `--range` tags the `exp_id` with the range (e.g. `test_r0_372_…`), so concurrent GPU shards
+  write to distinct, non-colliding folders that merge cleanly. The winner's `newmask` seg comes
+  from `test/newmask` (assembled, 3-class).
 
 ## Outputs
 
