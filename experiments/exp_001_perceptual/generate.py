@@ -88,6 +88,8 @@ def main():
     ap.add_argument("--exp-id", default=None)
     ap.add_argument("--limit", type=int, default=None,
                     help="use only the first N canonical subjects (default: all 100)")
+    ap.add_argument("--subjects", default=None,
+                    help="explicit subject-list .npy/.txt (overrides --limit; e.g. a GPU shard)")
     ap.add_argument("--smoke", action="store_true",
                     help="2-subject, few-step end-to-end check (exp_id=smoke)")
     ap.add_argument("--dry-run", action="store_true")
@@ -112,7 +114,13 @@ def main():
         base_id = f"{base_id}_n{limit}"               # self-identifying partial run
     exp_id = args.exp_id if args.exp_id is not None else base_id
 
-    if limit is not None:
+    if args.subjects is not None:
+        # explicit list (e.g. a per-GPU shard); used as-is for baselines AND winner chunks
+        subs = [str(s) for s in np.load(args.subjects, allow_pickle=True)]
+        winner_subjects = args.subjects
+        baseline_subjects = args.subjects
+        print(f"[{exp_id}] explicit list: {len(subs)} subjects from {args.subjects}: {subs}")
+    elif limit is not None:
         # first N canonical subjects, written to _tmp; used by baselines AND winner chunks
         subs = [str(s) for s in np.load(CANON_SUBJECTS, allow_pickle=True)][:limit]
         subj_file = os.path.join(TMP, f"subjects_{exp_id}.npy")
