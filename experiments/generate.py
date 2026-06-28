@@ -195,11 +195,14 @@ def main():
     exp_id = args.exp_id if args.exp_id is not None else ("smoke" if args.smoke else ("test" if args.testset else "exp001"))
     tag = f"_r{rng[0]}_{rng[1]}"
 
-    # winner ROI tag for exp_name: full frame [0,384,0,384] -> no tag; else _roi<side>
-    roi_tag = ""
+    # winner exp_name tag: full frame [0,384,0,384] -> no roi tag; non-default edge (hard) -> _hard.
+    # (so soft/hard and 128/256/full write to distinct trees, no collision.)
+    win_tag = ""
     if args.roi is not None and list(args.roi) != [0, 384, 0, 384]:
         h, w = args.roi[1] - args.roi[0], args.roi[3] - args.roi[2]
-        roi_tag = f"_roi{h}" if h == w else f"_roi{h}x{w}"
+        win_tag += f"_roi{h}" if h == w else f"_roi{h}x{w}"
+    if args.mask_edge is not None and args.mask_edge != "soft":
+        win_tag += f"_{args.mask_edge}"
 
     steps_note = "--steps override" if args.steps is not None else ("smoke=10" if args.smoke else "per-model registry")
     print(f"== generation | steps={steps_note} gpu={args.gpu} nsub={nsub} subjects[{rng[0]}:{rng[1]}]/{pool_len} "
@@ -207,7 +210,7 @@ def main():
     rc = 0
     for key in keys:
         steps = steps_for(key)
-        rtag = roi_tag if key == "winner" else ""   # ROI applies only to the winner
+        rtag = win_tag if key == "winner" else ""   # ROI/edge tags apply only to the winner
         exp_name = f"{exp_id}_{key}{rtag}_s{steps}"  # output folder (shared across fan-out shards)
         tmp_tag = f"{exp_name}{tag}"                 # _tmp file stem (unique per shard)
         print(f"\n--- {key}: {registry.get(key)['label']} (steps={steps}) -> exp_name={exp_name} ---")

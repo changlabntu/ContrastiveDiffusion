@@ -17,8 +17,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."   # repo root
 
-GPU="${GPU:-0}"; RANGE="${RANGE:-}"; STEPS="${STEPS:-}"; EXTRA="${EXTRA:-}"; BOX="${BOX:-both}"
-COMMON=(--testset --models winner --mask-edge soft --gpu "$GPU")
+GPU="${GPU:-0}"; RANGE="${RANGE:-}"; STEPS="${STEPS:-}"; EXTRA="${EXTRA:-}"; BOX="${BOX:-both}"; EDGE="${EDGE:-soft}"
+COMMON=(--testset --models winner --mask-edge "$EDGE" --gpu "$GPU")
 [ -n "$RANGE" ] && COMMON+=(--range "$RANGE")
 [ -n "$STEPS" ] && COMMON+=(--steps "$STEPS")
 # shellcheck disable=SC2206
