@@ -21,9 +21,9 @@ python run.py -c <config.json> -b 8              # override batch size
 ```
 
 - `-gpu` accepts a comma list (`-gpu 0,1`); >1 GPU auto-enables `DistributedDataParallel` via `torch.multiprocessing.spawn`.
-- `inference.sh [gpu_id] [extra args]` runs test-set inference for the 4 compared models via the
-  experiments harness (`experiments/exp_001_perceptual/generate.py --testset`); extra args pass
-  through (e.g. `--models winner --range 0:372`).
+- `inference.sh [gpu]` runs the 4 models on the held-out `womac4/test` set via the experiments
+  harness (`experiments/exp_001_perceptual/generate.py`). Its header documents every CLI arg, the
+  hardcoded knobs (and where to change them), and GPU fan-out (`RANGE=0:372 ./inference.sh 0`).
 - Evaluate generated vs. ground-truth images with `eval.py` (FID, IS, SSIM/MS-SSIM, LPIPS, Dice/IoU):
   `python eval.py -s <ground_truth_dir> -d <generated_dir>`.
 
