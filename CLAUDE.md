@@ -103,7 +103,39 @@ take `data_root` (glob), plus mask roots (`eff_root`, `mean_root`) and a `mask_t
 (`all` / `mess` / `eff` / `pain`). Note the trailing `X`/`A` suffixes on
 `prev_seg_spade_dataset*` files distinguish near-identical experiment variants.
 
+### Test data layouts: `full/` (2D per-slice) vs `test/` (3D per-subject)
+
+Two on-disk layouts under `/media/ExtHDD01/Dataset/paired_images/womac4/`:
+
+- **`full/`** — one **2D `.tif` per slice**, `<subject>_<slice>.tif` (384×384). The original
+  layout; `data_root` globs the slice files and parallel roots are keyed by that filename.
+- **`test/`** — the held-out **745-subject test set**, one **3D `.tif` per subject**,
+  `<subject>.tif` of shape `(23,384,384)`. Dirs: `a/` (real images), `aeff/` (= `full/seg/aeff`),
+  `meanA8bit/`, `newmask/` (3-class SPADE seg, assembled from `full/seg/newmask`; `aseg/` is the
+  raw 0–4 seg and is **not** what SPADE consumes). `a`/`aeff`/`meanA8bit` are byte-identical to `full/`.
+
+The same loaders handle both via **`data/volume3d.py`**: pass `volume_3d=true` (+ `slices_per_subject`)
+in the test dataset args and a `VolumeReader` reads slice *s* out of `<subject>.tif` (1-volume cache
+per root), so the per-slice `__getitem__` logic is unchanged and outputs stay per-slice
+`<subject>_<slice>.tif`. With `volume_3d` off, the 2D path is byte-identical to before.
+
+## The experiments harness (`experiments/`)
+
+Standardized test/inference pipelines live under `experiments/` (run outputs still go to the SSD;
+only generated temp under `experiments/**/_tmp/` is gitignored). Key pieces:
+
+- `experiments/registry.py` — single source of truth for the 4 compared models (winner SPADE-ROI,
+  vanilla, dualE, 3D): config, checkpoint, per-model `test_steps` (100/100/500/2000), and the
+  `TEST_SET` roots (womac4/test + `volume_3d`).
+- `experiments/common/subject_select.py` — shared subject selection driven by env var `EXP_SUBJECTS`
+  (a `.npy`/`.txt` list); identical set across all models. `subjects_100.npy` (full/ legacy pool) and
+  `subjects_test745.npy` (the test set).
+- `experiments/common/gen_config.py` — patches config-only knobs (`n_timestep`, `n_subjects`,
+  and `test_args` to repoint roots / enable `volume_3d`), since `run.py` has no CLI for them.
+- Per experiment: `exp_NNN_*/` with `README.md` (plan) + `CONCLUSION.md` (findings) + a driver.
+  `exp_001_perceptual/generate.py` runs the 4 models; `--testset` targets womac4/test (the 745 3D set).
+
 ## Further docs
 
-`docs/INFERENCE.md` (per-model checkpoints, paths, machine notes), `docs/INFERENCE_ROI.md`,
-`docs/IMPROVE1.md`, `docs/innovation.md`.
+`docs/INFERENCE.md` (per-model checkpoints, paths, machine notes, test-set layout),
+`docs/INFERENCE_ROI.md`, `docs/MODEL_FEATURES.md`, `docs/EXPERIMENTS.md`.

@@ -4,20 +4,41 @@ How to run test/inference for all 5 diffusion models in this repo.
 
 ## 1. Data (shared test input)
 
-All 5 models read the same main images from `full/a/` (51,175 symlinks, built from
-`train/a` + `val/a`). The mask/aux folders that actually exist on disk:
+Base path: `/media/ExtHDD01/Dataset/paired_images/womac4/`. Two on-disk layouts:
+
+### `full/` — 2D per-slice (original)
+
+One `.tif` **per slice** (`<subject>_<slice>.tif`, 384×384). `data_root` globs the slice files;
+parallel roots are keyed by the same filename.
 
 | Folder | Count | Role |
 |---|---|---|
 | `full/a/` | 51,175 | main input images |
 | `full/seg/aeff/` | 51,175 | effusion masks |
 | `full/gan_results/meanA8bit/` | 51,175 | mean masks |
+| `full/seg/newmask/` | 51,175 | 3-class SPADE seg (0/1/2) |
 | `full/seg/aeffphi0/` | 51,175 | phi seg (division model only) |
-
-Base path: `/media/ExtHDD01/Dataset/paired_images/womac4/`
 
 > ⚠️ `full/aeff/` and `full/meanA8bit/` (without the `seg/` / `gan_results/` prefix) are
 > **empty**. Several configs point at those wrong paths and need fixing — see per-model notes.
+
+### `test/` — 3D per-subject (held-out test set — preferred for evaluation)
+
+The **745 held-out test subjects** (= the val split), one `.tif` **per subject** of shape
+`(23,384,384)`:
+
+| Folder | Count | Role |
+|---|---|---|
+| `test/a/` | 745 | main input images (byte-identical to `full/`) |
+| `test/aeff/` | 745 | effusion masks (= `full/seg/aeff`) |
+| `test/meanA8bit/` | 745 | mean masks |
+| `test/newmask/` | 745 | 3-class SPADE seg — **assembled** from `full/seg/newmask` |
+| `test/aseg/` | 745 | raw 0–4 segmentation — **not** the SPADE input |
+
+The loaders read this layout when the test dataset args set **`volume_3d: true`** (+
+`slices_per_subject: 23`); a `VolumeReader` (`data/volume3d.py`) returns slice *s* of
+`<subject>.tif`. The experiments harness targets this set via `generate.py --testset` (which
+repoints the roots through `gen_config(test_args=...)`).
 
 ## 2. The 5 models, configs & checkpoints
 
