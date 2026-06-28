@@ -29,15 +29,18 @@
 #     --nsub 10 \          # winner chunk width == its dataloader batch (memory-bound @384)
 #     --batch 8 \          # baseline batch (vanilla; dualE is force-1; ignored by winner)
 #     --gpu 0 \            # GPU id(s) -> run.py -gpu   (e.g. "0" or "0,1")
-#     --exp-id test \      # output-folder prefix; auto-tagged with the range otherwise
+#     --roi 128 256 128 256 \  # WINNER only: ROI box (default full 0 384 0 384); tags exp_name roi128
+#     --mask-edge soft \   # WINNER only: ROI edge (default soft)
+#     --prev-init 0 \      # WINNER only: first-slice prev-guidance constant (default 0)
+#     --exp-id test \      # output-folder prefix
 #     --smoke \            # 2-subject / 10-step end-to-end sanity check
 #     --dry-run            # print the run.py commands, execute nothing
 #
 # -----------------------------------------------------------------------------
 # NOT on the CLI (hardcoded) — and where to change it
 # -----------------------------------------------------------------------------
-#   ROI box + --mask_edge        winner run_args  ->  experiments/registry.py  (--roi 0 384 0 384 --mask_edge soft)
-#   prev_init  (the "p" value)   default 0.0; add "--prev_init X" to winner run_args in registry.py
+#   winner ROI / mask_edge / prev_init   now on the CLI (--roi / --mask-edge / --prev-init);
+#                                        defaults live in registry.py winner run_args (full / soft / 0)
 #   per-model sampling steps     experiments/registry.py  test_steps  (winner 100, dualE 100, vanilla 500, 3D 2000)
 #   test roots + volume_3d       experiments/registry.py  TEST_SET    (applied by --testset)
 #   data / out / ckpt / atten    experiments/paths.py     DATA_BASE / OUT_BASE / CKPT_BASE / ATTEN_MODEL

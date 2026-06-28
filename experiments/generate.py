@@ -59,15 +59,41 @@ def run_baseline(key, steps, gpu, batch, exp_name, dry, test_args, tmp_tag=None)
     return sh(cmd, dry)
 
 
-def run_winner(key, steps, gpu, nsub, exp_name, dry, test_args, rng, tmp_tag=None):
+def winner_flags(default_run_args, roi, mask_edge, prev_init):
+    """Winner's run.py flags = registry defaults (default_run_args) with CLI overrides applied."""
+    d, a, i = {}, list(default_run_args), 0
+    while i < len(a):
+        if a[i] == "--roi":
+            d["roi"] = a[i + 1:i + 5]; i += 5
+        elif a[i] == "--mask_edge":
+            d["mask_edge"] = a[i + 1]; i += 2
+        elif a[i] == "--prev_init":
+            d["prev_init"] = a[i + 1]; i += 2
+        else:
+            i += 1
+    if roi is not None:
+        d["roi"] = [str(x) for x in roi]
+    if mask_edge is not None:
+        d["mask_edge"] = mask_edge
+    if prev_init is not None:
+        d["prev_init"] = str(prev_init)
+    flags = ["--roi", *d["roi"], "--mask_edge", d["mask_edge"]]
+    if "prev_init" in d:
+        flags += ["--prev_init", d["prev_init"]]
+    return flags
+
+
+def run_winner(key, steps, gpu, nsub, exp_name, dry, test_args, rng, tmp_tag=None,
+               roi=None, mask_edge=None, prev_init=None):
     # winner needs n_subjects == batch (can't be the whole range at 384), so split the
     # range into sub-ranges of <= nsub subjects -- each chunk is just a narrower subj_range.
     m = registry.get(key)
     tmp_tag = tmp_tag or exp_name
+    flags = winner_flags(m["run_args"], roi, mask_edge, prev_init)
     start, end = rng
     starts = list(range(start, end, nsub))
     print(f"  winner: subjects[{start}:{end}] = {end - start} -> {len(starts)} chunks of <= {nsub} "
-          f"(batch == chunk width, full-frame 384)")
+          f"| {' '.join(flags)}")
     rc = 0
     for ci, cs in enumerate(starts):
         ce = min(cs + nsub, end)
@@ -77,7 +103,7 @@ def run_winner(key, steps, gpu, nsub, exp_name, dry, test_args, rng, tmp_tag=Non
                          n_timestep=steps, n_subjects=w,
                          test_args={**test_args, "subj_range": [cs, ce]}, base_dir=OUT_BASE)
         cmd = ["python", "run.py", "-p", "test", "-c", cfg, "-gpu", gpu,
-               "-b", str(w), "--exp_name", exp_name] + m["run_args"]
+               "-b", str(w), "--exp_name", exp_name] + flags
         rc |= sh(cmd, dry)
     return rc
 
@@ -97,6 +123,12 @@ def main():
     ap.add_argument("--range", default=None,
                     help="subject range START:END of the pool (0-indexed, end-exclusive); "
                          "for GPU fan-out, e.g. --range 0:372 on gpu0 and --range 372:745 on gpu1")
+    ap.add_argument("--roi", type=int, nargs=4, default=None, metavar=("R0", "R1", "C0", "C1"),
+                    help="winner ROI box (overrides registry default 0 384 0 384); e.g. 128 256 128 256")
+    ap.add_argument("--mask-edge", dest="mask_edge", choices=["hard", "soft"], default=None,
+                    help="winner mask edge (overrides registry default 'soft')")
+    ap.add_argument("--prev-init", dest="prev_init", type=float, default=None,
+                    help="winner first-slice prev-guidance constant (default 0.0)")
     ap.add_argument("--smoke", action="store_true",
                     help="2-subject, few-step end-to-end check (exp_id=smoke)")
     ap.add_argument("--testset", action="store_true",
@@ -147,17 +179,25 @@ def main():
     exp_id = args.exp_id if args.exp_id is not None else ("smoke" if args.smoke else ("test" if args.testset else "exp001"))
     tag = f"_r{rng[0]}_{rng[1]}"
 
+    # winner ROI tag for exp_name: full frame [0,384,0,384] -> no tag; else _roi<side>
+    roi_tag = ""
+    if args.roi is not None and list(args.roi) != [0, 384, 0, 384]:
+        h, w = args.roi[1] - args.roi[0], args.roi[3] - args.roi[2]
+        roi_tag = f"_roi{h}" if h == w else f"_roi{h}x{w}"
+
     steps_note = "--steps override" if args.steps is not None else ("smoke=10" if args.smoke else "per-model registry")
     print(f"== generation | steps={steps_note} gpu={args.gpu} nsub={nsub} subjects[{rng[0]}:{rng[1]}]/{pool_len} "
           f"models={keys} exp_id={exp_id} testset={args.testset} {'(DRY RUN)' if args.dry_run else ''} ==")
     rc = 0
     for key in keys:
         steps = steps_for(key)
-        exp_name = f"{exp_id}_{key}_s{steps}"   # output folder (shared across fan-out shards)
-        tmp_tag = f"{exp_name}{tag}"            # _tmp file stem (unique per shard)
+        rtag = roi_tag if key == "winner" else ""   # ROI applies only to the winner
+        exp_name = f"{exp_id}_{key}{rtag}_s{steps}"  # output folder (shared across fan-out shards)
+        tmp_tag = f"{exp_name}{tag}"                 # _tmp file stem (unique per shard)
         print(f"\n--- {key}: {registry.get(key)['label']} (steps={steps}) -> exp_name={exp_name} ---")
         if key == "winner":
-            rc |= run_winner(key, steps, args.gpu, nsub, exp_name, args.dry_run, base_test_args, rng, tmp_tag)
+            rc |= run_winner(key, steps, args.gpu, nsub, exp_name, args.dry_run, base_test_args, rng, tmp_tag,
+                             roi=args.roi, mask_edge=args.mask_edge, prev_init=args.prev_init)
         else:
             if key in FORCE_BATCH:
                 batch = FORCE_BATCH[key]
