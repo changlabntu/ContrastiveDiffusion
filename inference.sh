@@ -46,14 +46,15 @@
 #   winner seg input (newmask)   womac4/test/newmask (assembled, 3-class; NOT aseg)
 #
 # -----------------------------------------------------------------------------
-# FAN OUT the 745 across GPUs (range is end-exclusive, so the shards tile cleanly;
-# --range auto-tags exp_id -> distinct, non-colliding output folders that merge):
+# FAN OUT the 745 across GPUs (range is end-exclusive, so the shards tile cleanly).
+# The output folder is NOT range-tagged -> every shard writes into the SAME result tree
+# (different subjects = different filenames); only the _tmp/ configs are per-shard:
 #   RANGE=0:372   ./inference.sh 0 &
 #   RANGE=372:745 ./inference.sh 1 &
 # -----------------------------------------------------------------------------
 #
 # Per-model details, data layout, and the step-budget rationale:
-#   CLAUDE.md (Datasets + experiments harness), experiments/exp_001_perceptual/README.md + CONCLUSION.md
+#   docs/INFERENCE.md, experiments/exp_001_perceptual/README.md + CONCLUSION.md
 # =============================================================================
 set -euo pipefail
 

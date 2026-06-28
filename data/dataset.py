@@ -108,7 +108,15 @@ class PainDataset(data.Dataset):
         ])
         self.image_size = image_size
 
-        self.model = torch.load('/media/ExtHDD01/logs/painlog/Trained_10/80.pth', map_location='cpu').eval()
+        # Optional seg CNN (its output one_hot_pred is used only by mask_type='mess').
+        # vanilla/3D in the pain pipeline discard it, so tolerate a missing checkpoint or
+        # its legacy `model/` pickle dependency and keep running.
+        try:
+            self.model = torch.load('/media/ExtHDD01/logs/painlog/Trained_10/80.pth', map_location='cpu').eval()
+        except Exception as e:
+            print(f"[dataset] seg CNN (80.pth) not loaded ({type(e).__name__}); one_hot_pred "
+                  f"disabled (ok for mask_type all/eff/pain, NOT mess): {e}")
+            self.model = None
         # First blur kernal for effusion
         self.kernal_size = 13
         self.conv = nn.Conv2d(1,1,self.kernal_size,1,self.kernal_size//2)
@@ -162,7 +170,8 @@ class PainDataset(data.Dataset):
 
         mask = np.array(mask > threshold).astype(np.uint8)
         mask = torch.Tensor(mask)
-        if img is not None:
+        one_hot_pred = None
+        if img is not None and self.model is not None:
             img = torch.unsqueeze(img, 0)
             pred = self.model(img)
             pred = torch.argmax(pred, 1, True)

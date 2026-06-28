@@ -48,18 +48,22 @@ def sh(cmd, env, dry):
     return subprocess.call(cmd, cwd=REPO, env=full)
 
 
-def run_baseline(key, steps, gpu, batch, exp_name, dry, exp_subjects, test_args=None):
+def run_baseline(key, steps, gpu, batch, exp_name, dry, exp_subjects, test_args=None, tmp_tag=None):
+    # exp_name = output folder (shared across fan-out shards); tmp_tag = unique _tmp file stem
     m = registry.get(key)
+    tmp_tag = tmp_tag or exp_name
     cfg = gen_config(registry.config_path(key),
-                     os.path.join(TMP, f"{exp_name}.json"), n_timestep=steps, test_args=test_args,
+                     os.path.join(TMP, f"{tmp_tag}.json"), n_timestep=steps, test_args=test_args,
                      base_dir=OUT_BASE)
     cmd = ["python", "run.py", "-p", "test", "-c", cfg, "-gpu", gpu,
            "-b", str(batch), "--exp_name", exp_name] + m["run_args"]
     return sh(cmd, {"EXP_SUBJECTS": exp_subjects}, dry)
 
 
-def run_winner(key, steps, gpu, nsub, exp_name, dry, subjects_file, test_args=None):
+def run_winner(key, steps, gpu, nsub, exp_name, dry, subjects_file, test_args=None, tmp_tag=None):
+    # exp_name = output folder (shared across fan-out shards); tmp_tag = unique _tmp file stem
     m = registry.get(key)
+    tmp_tag = tmp_tag or exp_name
     subs = [str(s) for s in np.load(subjects_file, allow_pickle=True)]
     chunks = [subs[i:i + nsub] for i in range(0, len(subs), nsub)]
     print(f"  winner: {len(subs)} subjects -> {len(chunks)} chunks of <= {nsub} "
@@ -67,11 +71,11 @@ def run_winner(key, steps, gpu, nsub, exp_name, dry, subjects_file, test_args=No
     rc = 0
     for ci, chunk in enumerate(chunks):
         w = len(chunk)  # last chunk may be smaller; n_subjects and batch must match it
-        clist = os.path.join(TMP, f"{exp_name}_chunk{ci:02d}.npy")
+        clist = os.path.join(TMP, f"{tmp_tag}_chunk{ci:02d}.npy")
         if not dry:
             np.save(clist, np.array(chunk, dtype=object))
         cfg = gen_config(registry.config_path(key),
-                         os.path.join(TMP, f"{exp_name}_chunk{ci:02d}.json"),
+                         os.path.join(TMP, f"{tmp_tag}_chunk{ci:02d}.json"),
                          n_timestep=steps, n_subjects=w, test_args=test_args, base_dir=OUT_BASE)
         cmd = ["python", "run.py", "-p", "test", "-c", cfg, "-gpu", gpu,
                "-b", str(w), "--exp_name", exp_name] + m["run_args"]
@@ -128,10 +132,11 @@ def main():
     elif limit is not None:
         rng = (0, limit)
 
-    base_id = "smoke" if args.smoke else ("test" if args.testset else "exp001")
-    if rng is not None and not args.smoke:
-        base_id = f"{base_id}_r{rng[0]}_{rng[1]}"      # self-identifying; fan-out folders never collide
-    exp_id = args.exp_id if args.exp_id is not None else base_id
+    # exp_id (= output folder) stays CLEAN of the range, so fan-out shards all write to the
+    # same tree (e.g. test_winner_s100). The range only tags the _tmp file stems so concurrent
+    # GPU processes don't clobber each other's generated configs / chunk lists.
+    exp_id = args.exp_id if args.exp_id is not None else ("smoke" if args.smoke else ("test" if args.testset else "exp001"))
+    tag = f"_r{rng[0]}_{rng[1]}" if rng is not None else ""   # _tmp uniqueness only
 
     if rng is not None:
         # slice the pool -> _tmp shard; used by baselines AND winner chunks
@@ -139,7 +144,7 @@ def main():
         subs = pool[rng[0]:rng[1]]
         if not subs:
             sys.exit(f"--range {rng[0]}:{rng[1]} selects 0 subjects (pool size {len(pool)})")
-        subj_file = os.path.join(TMP, f"subjects_{exp_id}.npy")
+        subj_file = os.path.join(TMP, f"subjects_{exp_id}{tag}.npy")
         np.save(subj_file, np.array(subs, dtype=object))  # tiny; written even in dry-run
         winner_subjects = subj_file
         baseline_subjects = subj_file
@@ -154,16 +159,17 @@ def main():
     rc = 0
     for key in keys:
         steps = steps_for(key)
-        exp_name = f"{exp_id}_{key}_s{steps}"
+        exp_name = f"{exp_id}_{key}_s{steps}"   # output folder (shared across fan-out shards)
+        tmp_tag = f"{exp_name}{tag}"            # _tmp file stem (unique per shard)
         print(f"\n--- {key}: {registry.get(key)['label']} (steps={steps}) -> exp_name={exp_name} ---")
         if key == "winner":
-            rc |= run_winner(key, steps, args.gpu, nsub, exp_name, args.dry_run, winner_subjects, test_args)
+            rc |= run_winner(key, steps, args.gpu, nsub, exp_name, args.dry_run, winner_subjects, test_args, tmp_tag)
         else:
             if key in FORCE_BATCH:
                 batch = FORCE_BATCH[key]
             else:
                 batch = args.batch if args.batch is not None else DEFAULT_BATCH[key]
-            rc |= run_baseline(key, steps, args.gpu, batch, exp_name, args.dry_run, baseline_subjects, test_args)
+            rc |= run_baseline(key, steps, args.gpu, batch, exp_name, args.dry_run, baseline_subjects, test_args, tmp_tag)
     print(f"\n== done (exit {rc}). outputs under each config's base_dir/<exp_name>/results ==")
     sys.exit(rc)
 

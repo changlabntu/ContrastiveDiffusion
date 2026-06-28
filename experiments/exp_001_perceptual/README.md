@@ -41,9 +41,11 @@ python -m experiments.exp_001_perceptual.generate --testset --models winner --gp
   `EXP_SUBJECTS` list with `n_subjects = batch = chunk width`. Outputs accumulate in one
   `exp_name` folder (flat `<subject>_<slice>.tif`, no collisions).
 - Subsetting / fan-out: `--limit N` (first N) or `--range START:END` (0-indexed, end-exclusive).
-  `--range` tags the `exp_id` with the range (e.g. `test_r0_372_…`), so concurrent GPU shards
-  write to distinct, non-colliding folders that merge cleanly. The winner's `newmask` seg comes
-  from `test/newmask` (assembled, 3-class).
+  The output folder (`exp_name`, e.g. `test_winner_s100`) is **not** tagged with the range, so
+  concurrent GPU shards all write into the **same** result tree (different subjects → different
+  filenames, no collision). The range only tags the `_tmp/` generated configs + chunk lists so the
+  parallel processes don't clobber each other. The winner's `newmask` seg comes from `test/newmask`
+  (assembled, 3-class).
 
 ## Outputs
 

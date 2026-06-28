@@ -75,7 +75,15 @@ class PainDataset(data.Dataset):
         self.image_size = image_size
 
         from experiments.paths import ATTEN_MODEL
-        self.model = torch.load(ATTEN_MODEL, map_location='cpu').eval()
+        # Optional seg/atten CNN. The cached winner loads seg from test/newmask and frees this
+        # model, so tolerate a missing checkpoint / legacy `model/` pickle. (The live-CNN SPADE
+        # path -- transform_mask producing one_hot_seg -- still requires it.)
+        try:
+            self.model = torch.load(ATTEN_MODEL, map_location='cpu').eval()
+        except Exception as e:
+            print(f"[prev_seg_spade_datasetA] atten CNN not loaded ({type(e).__name__}); live-CNN "
+                  f"seg disabled (ok for the cached-newmask winner): {e}")
+            self.model = None
         self.kernal_size = 13
         self.conv = nn.Conv2d(1,1,self.kernal_size,1,self.kernal_size//2)
         self.conv.weight = nn.Parameter(torch.ones(1, 1, self.kernal_size, self.kernal_size))
@@ -145,7 +153,8 @@ class PainDataset(data.Dataset):
 
         mask = np.array(mask > threshold).astype(np.uint8)
         mask = torch.Tensor(mask)
-        if img is not None:
+        one_hot_pred = None
+        if img is not None and self.model is not None:
             img = torch.unsqueeze(img, 0)
             pred = self.model(img)
             pred = torch.argmax(pred, 1, True)
