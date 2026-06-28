@@ -1,24 +1,21 @@
 #!/usr/bin/env bash
-# Reproduce inference for 5 subjects. See INFERENCE.md for details.
-# Usage: ./inference.sh [gpu_id]   (default GPU 0)
+# Test-set inference for the 4 compared models (winner, vanilla, dualE, 3D) via the
+# experiments harness — the single maintained inference path. Each model runs at its
+# per-model registry `test_steps` on the held-out womac4/test set (3D volumes, 745 subjects).
+#
+# Usage:
+#   ./inference.sh [gpu_id] [extra generate.py args...]
+#   ./inference.sh 0
+#   ./inference.sh 0 --models winner --range 0:372     # subset / fan-out
+#   ./inference.sh 0 --dry-run                          # preview commands
+#
+# Knobs not exposed here live in experiments/registry.py (models, steps, ROI/mask_edge,
+# prev_init) and experiments/paths.py (data/output/checkpoint/atten paths).
+# See experiments/exp_001_perceptual/README.md for the full CLI reference.
 set -euo pipefail
-
-# Run from the repo root (configs use relative paths: resume_state, labels/, submodels/)
 cd "$(dirname "$0")"
 
 GPU="${1:-0}"
+shift || true
 
-# Model #1 — vanilla
-python run.py -p test -c config/finalized/pain.json -gpu "$GPU"
-
-# Model #2 — DualE
-python run.py -p test -c config/finalized/pain-prev.json -gpu "$GPU"
-
-# Model #3 — DualE+SPADE (5 subjects, data_len=115 baked into the config)
-python run.py -p test -c config/finalized/pain-prev-seg-spade.json -gpu "$GPU"
-
-# Model #4 — +division
-python run.py -p test -c config/finalized/pain-prev-seg-spade-division.json -gpu "$GPU"
-
-# Model #5 — 3D
-python run.py -p test -c config/finalized/3D_model.json -gpu "$GPU"
+python -m experiments.exp_001_perceptual.generate --testset --gpu "$GPU" "$@"
