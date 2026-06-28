@@ -47,16 +47,16 @@ def sh(cmd, env, dry):
     return subprocess.call(cmd, cwd=REPO, env=full)
 
 
-def run_baseline(key, steps, gpu, batch, exp_name, dry, exp_subjects):
+def run_baseline(key, steps, gpu, batch, exp_name, dry, exp_subjects, test_args=None):
     m = registry.get(key)
     cfg = gen_config(registry.config_path(key),
-                     os.path.join(TMP, f"{exp_name}.json"), n_timestep=steps)
+                     os.path.join(TMP, f"{exp_name}.json"), n_timestep=steps, test_args=test_args)
     cmd = ["python", "run.py", "-p", "test", "-c", cfg, "-gpu", gpu,
            "-b", str(batch), "--exp_name", exp_name] + m["run_args"]
     return sh(cmd, {"EXP_SUBJECTS": exp_subjects}, dry)
 
 
-def run_winner(key, steps, gpu, nsub, exp_name, dry, subjects_file):
+def run_winner(key, steps, gpu, nsub, exp_name, dry, subjects_file, test_args=None):
     m = registry.get(key)
     subs = [str(s) for s in np.load(subjects_file, allow_pickle=True)]
     chunks = [subs[i:i + nsub] for i in range(0, len(subs), nsub)]
@@ -70,7 +70,7 @@ def run_winner(key, steps, gpu, nsub, exp_name, dry, subjects_file):
             np.save(clist, np.array(chunk, dtype=object))
         cfg = gen_config(registry.config_path(key),
                          os.path.join(TMP, f"{exp_name}_chunk{ci:02d}.json"),
-                         n_timestep=steps, n_subjects=w)
+                         n_timestep=steps, n_subjects=w, test_args=test_args)
         cmd = ["python", "run.py", "-p", "test", "-c", cfg, "-gpu", gpu,
                "-b", str(w), "--exp_name", exp_name] + m["run_args"]
         rc |= sh(cmd, {"EXP_SUBJECTS": clist}, dry)
@@ -92,6 +92,8 @@ def main():
                     help="explicit subject-list .npy/.txt (overrides --limit; e.g. a GPU shard)")
     ap.add_argument("--smoke", action="store_true",
                     help="2-subject, few-step end-to-end check (exp_id=smoke)")
+    ap.add_argument("--testset", action="store_true",
+                    help="run on the held-out womac4/test set (3D volumes, 745 subjects)")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -107,9 +109,14 @@ def main():
             return args.steps
         return 10 if args.smoke else registry.test_steps(key)
     nsub = args.nsub if args.nsub is not None else (2 if args.smoke else 10)
-    limit = 2 if args.smoke else args.limit           # None => all 100
+    limit = 2 if args.smoke else args.limit           # None => all subjects
 
-    base_id = "smoke" if args.smoke else "exp001"
+    # subject pool + test-dataset repointing: womac4/test (745, 3D volumes) vs full/ (100)
+    test_args = registry.TEST_SET if args.testset else None
+    canon_file = os.path.join(REPO, "experiments", "common",
+                              "subjects_test745.npy" if args.testset else "subjects_100.npy")
+
+    base_id = "smoke" if args.smoke else ("test" if args.testset else "exp001")
     if limit is not None and not args.smoke:
         base_id = f"{base_id}_n{limit}"               # self-identifying partial run
     exp_id = args.exp_id if args.exp_id is not None else base_id
@@ -121,33 +128,33 @@ def main():
         baseline_subjects = args.subjects
         print(f"[{exp_id}] explicit list: {len(subs)} subjects from {args.subjects}: {subs}")
     elif limit is not None:
-        # first N canonical subjects, written to _tmp; used by baselines AND winner chunks
-        subs = [str(s) for s in np.load(CANON_SUBJECTS, allow_pickle=True)][:limit]
+        # first N pool subjects, written to _tmp; used by baselines AND winner chunks
+        subs = [str(s) for s in np.load(canon_file, allow_pickle=True)][:limit]
         subj_file = os.path.join(TMP, f"subjects_{exp_id}.npy")
         np.save(subj_file, np.array(subs, dtype=object))  # tiny; written even in dry-run
         winner_subjects = subj_file
         baseline_subjects = subj_file
-        print(f"[{exp_id}] {len(subs)} subjects (first {limit} of canonical): {subs}")
+        print(f"[{exp_id}] {len(subs)} subjects (first {limit} of pool): {subs}")
     else:
-        winner_subjects = CANON_SUBJECTS              # all 100, chunked
-        baseline_subjects = "default"                 # all 100 in one run
+        winner_subjects = canon_file                  # full pool, chunked
+        baseline_subjects = canon_file                # full pool in one run
 
     steps_note = "--steps override" if args.steps is not None else ("smoke=10" if args.smoke else "per-model registry")
     print(f"== exp 1 generation | steps={steps_note} gpu={args.gpu} nsub={nsub} "
-          f"models={keys} exp_id={exp_id} {'(DRY RUN)' if args.dry_run else ''} ==")
+          f"models={keys} exp_id={exp_id} testset={args.testset} {'(DRY RUN)' if args.dry_run else ''} ==")
     rc = 0
     for key in keys:
         steps = steps_for(key)
         exp_name = f"{exp_id}_{key}_s{steps}"
         print(f"\n--- {key}: {registry.get(key)['label']} (steps={steps}) -> exp_name={exp_name} ---")
         if key == "winner":
-            rc |= run_winner(key, steps, args.gpu, nsub, exp_name, args.dry_run, winner_subjects)
+            rc |= run_winner(key, steps, args.gpu, nsub, exp_name, args.dry_run, winner_subjects, test_args)
         else:
             if key in FORCE_BATCH:
                 batch = FORCE_BATCH[key]
             else:
                 batch = args.batch if args.batch is not None else DEFAULT_BATCH[key]
-            rc |= run_baseline(key, steps, args.gpu, batch, exp_name, args.dry_run, baseline_subjects)
+            rc |= run_baseline(key, steps, args.gpu, batch, exp_name, args.dry_run, baseline_subjects, test_args)
     print(f"\n== done (exit {rc}). outputs under each config's base_dir/<exp_name>/results ==")
     sys.exit(rc)
 

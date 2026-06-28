@@ -30,16 +30,22 @@ class PainDataset(_BatchPainDataset):
 
     def __getitem__(self, index):
         ret = {}
-        path = self.imgs[index]
-        id = path.split("/")[-1]
-        slice = path.split('_')[-1].split('.')[0]
+        id = self.imgs[index] if self.volume_3d else self.imgs[index].split("/")[-1]
+        slice = id.split('_')[-1].split('.')[0]
 
-        img = tiff.imread(path).astype(np.float32)
+        if self.volume_3d:
+            img = self._vr.read_id(self.data_dir, id, True).astype(np.float32)
+        else:
+            img = tiff.imread(self.imgs[index]).astype(np.float32)
         img = (img - img.min()) / (img.max() - img.min())
         img = (img - 0.5) / 0.5
 
         if int(slice) - 1 >= 0:
-            prev_img = tiff.imread(path.replace(f'_{slice}.', f'_{str(int(slice) - 1).zfill(3)}.')).astype(np.float32)
+            prev_id = f"{id.rsplit('_', 1)[0]}_{str(int(slice) - 1).zfill(3)}.tif"
+            if self.volume_3d:
+                prev_img = self._vr.read_id(self.data_dir, prev_id, True).astype(np.float32)
+            else:
+                prev_img = tiff.imread(os.path.join(self.data_dir, prev_id)).astype(np.float32)
             prev_img = (prev_img - prev_img.min()) / (prev_img.max() - prev_img.min())
             prev_img = (prev_img - 0.5) / 0.5
         else:
@@ -49,7 +55,8 @@ class PainDataset(_BatchPainDataset):
         prev_img = torch.unsqueeze(torch.Tensor(self.tfs(image=prev_img)["image"]), 0)
 
         ''' cached segmentation: load label map -> one_hot (no CNN) '''
-        seg_lab = torch.from_numpy(tiff.imread(os.path.join(self.seg_root, id)).astype(np.int64))
+        seg_arr = self._vr.read_id(self.seg_root, id, True) if self.volume_3d else tiff.imread(os.path.join(self.seg_root, id))
+        seg_lab = torch.from_numpy(seg_arr.astype(np.int64))
         one_hot_seg = F.one_hot(seg_lab, 3).permute(2, 0, 1).to(torch.float)
 
         mask = torch.unsqueeze(self._mask(id, seg_lab), 0)
@@ -63,18 +70,18 @@ class PainDataset(_BatchPainDataset):
         ret['mask'] = mask
         ret['one_hot_seg'] = one_hot_seg
         ret['slice'] = int(slice)
-        ret['path'] = path.rsplit("/")[-1].rsplit("\\")[-1]
+        ret['path'] = id.rsplit("/")[-1].rsplit("\\")[-1]
         return ret
 
     def _mask(self, id, seg_lab):
         """ replicate transform_mask's inpaint mask without the CNN (uses cached seg for 'mess') """
-        eff = tiff.imread(os.path.join(self.eff_root, id))
+        eff = self._vr.read_id(self.eff_root, id, True) if self.volume_3d else tiff.imread(os.path.join(self.eff_root, id))
         mask = self.conv(torch.Tensor(eff).unsqueeze(0).unsqueeze(0)).squeeze(0).squeeze(0)
         mask = torch.Tensor(np.array(mask > 0).astype(np.uint8))
 
         if self.mask_type in ["all", "mess", "pain"]:
             threshold = (5 * 2) * self.kernal_size_2 * self.kernal_size_2
-            mean = tiff.imread(os.path.join(self.mean_root, id))
+            mean = self._vr.read_id(self.mean_root, id, True) if self.volume_3d else tiff.imread(os.path.join(self.mean_root, id))
             mask_2 = self.conv_2(torch.Tensor(mean).unsqueeze(0).unsqueeze(0)).squeeze(0).squeeze(0)
             mask_2 = torch.Tensor(np.array(mask_2 > threshold).astype(np.uint8))
             if self.mask_type == "all":

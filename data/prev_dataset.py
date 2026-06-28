@@ -52,38 +52,21 @@ def to_8bit(img):
 
 
 class PainDataset(data.Dataset):
-    def __init__(self, data_root, eff_root, mean_root, data_len=-1, image_size=[384, 384], mode='train', mask_type="all", split=3):
-        imgs = sorted(glob.glob(data_root))  # images data root
+    def __init__(self, data_root, eff_root, mean_root, data_len=-1, image_size=[384, 384], mode='train', mask_type="all", split=3,
+                 volume_3d=False, slices_per_subject=23):
+        from data.volume3d import VolumeReader, build_test_imgs
         self.eff_root = eff_root
         self.mean_root = mean_root
         self.mask_type = mask_type
         self.split = split
+        self.volume_3d = volume_3d
+        self.slices_per_subject = slices_per_subject
+        self.data_dir = data_root.rstrip('/*')
+        self._vr = VolumeReader()
         assert mask_type in ["all", "mess", "pain"], f"mask_type should be in [all, eff, mess] but got {mask_type}."
-        assert len(imgs) >0, f"len of data_root({data_root}) = 0, correct data_root in config file."
         assert len(glob.glob(os.path.join(eff_root, "*"))) >0, f"len of eff_root = 0, correct eff_root in config file."
         assert len(glob.glob(os.path.join(mean_root, "*"))) >0, f"len of mean_root = 0, correct mean_root in config file."
-
-        if data_len > 0:
-            self.imgs = imgs[:int(data_len)]
-        else:
-            self.imgs = imgs[:]
-
-        if mode == 'test':
-            # Same subject selection as the SPADE dataset so all models test the
-            # identical physical subjects (controlled by `split`).
-            full_subjects = np.load('labels/split0/full_subjects.npy')
-            train_subjects = np.load('labels/split0/train_subjects.npy')
-            ids = [list(full_subjects).index(x) for x in train_subjects]
-            ids = ids[self.split::4]
-            ids = [i * 23 + x for i in [y for y in ids] for x in range(23)]
-            self.imgs = [imgs[i] for i in ids]
-            # honor data_len in test mode too (e.g. 2 subjects * 23 slices = 46)
-            if data_len > 0:
-                self.imgs = self.imgs[:int(data_len)]
-            from experiments.common.subject_select import select_test_or_none
-            _sel = select_test_or_none(imgs)  # active only when EXP_SUBJECTS is set
-            if _sel is not None:
-                self.imgs = _sel
+        self.imgs = build_test_imgs(data_root, mode, data_len, split, volume_3d, slices_per_subject)
 
         self.tfs = A.Compose([
             A.Resize(width=image_size[0], height=image_size[1]),
@@ -104,16 +87,28 @@ class PainDataset(data.Dataset):
 
     def __getitem__(self, index):
         ret = {}
-        path = self.imgs[index]
-        id = path.split("/")[-1]
-        slice = path.split('_')[-1].split('.')[0]
+        id = self.imgs[index] if self.volume_3d else self.imgs[index].split("/")[-1]
+        slice = id.split('_')[-1].split('.')[0]
 
-        img = tiff.imread(path)
+        if self.volume_3d:
+            img = self._vr.read_id(self.data_dir, id, True)
+            eff_arr = self._vr.read_id(self.eff_root, id, True)
+            mean_arr = self._vr.read_id(self.mean_root, id, True)
+        else:
+            path = self.imgs[index]
+            img = tiff.imread(path)
+            eff_arr = tiff.imread(os.path.join(self.eff_root, id))
+            mean_arr = tiff.imread(os.path.join(self.mean_root, id))
+
         img = (img - img.min()) / (img.max() - img.min())
         img = (img - 0.5) / 0.5
 
         if int(slice) - 1 >= 0:
-            prev_img = tiff.imread(path.replace(f'_{slice}.', f'_{str(int(slice) - 1).zfill(3)}.'))
+            prev_id = f"{id.rsplit('_', 1)[0]}_{str(int(slice) - 1).zfill(3)}.tif"
+            if self.volume_3d:
+                prev_img = self._vr.read_id(self.data_dir, prev_id, True)
+            else:
+                prev_img = tiff.imread(os.path.join(self.data_dir, prev_id))
             prev_img = (prev_img - prev_img.min()) / (prev_img.max() - prev_img.min())
             prev_img = (prev_img - 0.5) / 0.5
         else:
@@ -124,10 +119,7 @@ class PainDataset(data.Dataset):
         transformed_prev = self.tfs(image=prev_img)
         img = torch.unsqueeze(torch.Tensor(transformed["image"]), 0)
         prev_img = torch.unsqueeze(torch.Tensor(transformed_prev["image"]), 0)
-        mask, one_hot_pred = self.get_mask_from_eff_mean(tiff.imread(os.path.join(self.eff_root, id)),
-                                   tiff.imread(os.path.join(self.mean_root, id)),
-                                    img=img
-                                    )
+        mask, one_hot_pred = self.get_mask_from_eff_mean(eff_arr, mean_arr, img=img)
         mask = torch.unsqueeze(mask, 0)
 
         cond_image = img * (1. - mask) + mask * torch.randn_like(img)
@@ -140,7 +132,7 @@ class PainDataset(data.Dataset):
         ret['prev_image'] = prev_img
         ret['mask'] = mask
         ret['slice'] = int(slice)
-        ret['path'] = path.rsplit("/")[-1].rsplit("\\")[-1]
+        ret['path'] = id.rsplit("/")[-1].rsplit("\\")[-1]
         return ret
 
     def __len__(self):

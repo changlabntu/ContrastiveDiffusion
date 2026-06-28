@@ -26,16 +26,24 @@ def _test_beta(opt):
     return opt["model"]["which_networks"][0]["args"]["beta_schedule"]["test"]
 
 
-def gen_config(base_config_path, out_path, n_timestep, n_subjects=None):
+def gen_config(base_config_path, out_path, n_timestep, n_subjects=None, test_args=None):
     """Write a patched config to out_path and return it.
 
     n_timestep : sampling steps for the test schedule (standardized per experiment).
     n_subjects : winner-only volume-batch width; must equal the dataloader batch.
+    test_args  : dict of test-dataset arg overrides (e.g. point at womac4/test and
+                 enable volume_3d). seg_root is only applied if the dataset uses it.
     """
     opt = load_config(base_config_path)
     _test_beta(opt)["n_timestep"] = int(n_timestep)
+    a = opt["datasets"]["test"]["which_dataset"]["args"]
     if n_subjects is not None:
-        opt["datasets"]["test"]["which_dataset"]["args"]["n_subjects"] = int(n_subjects)
+        a["n_subjects"] = int(n_subjects)
+    if test_args:
+        for k, v in test_args.items():
+            if k == "seg_root" and "seg_root" not in a:
+                continue  # non-SPADE datasets don't take seg_root
+            a[k] = v
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     with open(out_path, "w") as f:
         json.dump(opt, f, indent=2)

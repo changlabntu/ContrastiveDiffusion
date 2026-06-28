@@ -21,6 +21,18 @@ REPO = os.path.abspath(os.path.join(HERE, ".."))
 # reference.
 TEST_DATA_ROOT = "/media/ExtHDD01/Dataset/paired_images/womac4/full/a/*"
 
+# Held-out test set (womac4/test): 745 subjects as subject-level 3D tifs (23,384,384).
+# a/aeff/meanA8bit are byte-identical to full/; newmask was assembled from full/seg/newmask.
+# Passed to gen_config(test_args=...) to repoint the test dataloader + enable volume_3d.
+TEST_SET = {
+    "data_root": "/media/ExtHDD01/Dataset/paired_images/womac4/test/a/*",
+    "eff_root":  "/media/ExtHDD01/Dataset/paired_images/womac4/test/aeff",
+    "mean_root": "/media/ExtHDD01/Dataset/paired_images/womac4/test/meanA8bit",
+    "seg_root":  "/media/ExtHDD01/Dataset/paired_images/womac4/test/newmask",
+    "volume_3d": True,
+    "slices_per_subject": 23,
+}
+
 # Display / iteration order: winner first, then the three baselines.
 ORDER = ["winner", "vanilla", "dualE", "3d"]
 

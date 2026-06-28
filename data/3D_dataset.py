@@ -49,40 +49,26 @@ def to_8bit(img):
 
 
 class PainDataset(data.Dataset):
-    def __init__(self, data_root, eff_root, mean_root, data_len=-1, image_size=[384, 384], mode='train', mask_type="all", split=3):
-        # images data root
-        imgs = sorted(glob.glob(data_root))
+    def __init__(self, data_root, eff_root, mean_root, data_len=-1, image_size=[384, 384], mode='train', mask_type="all", split=3,
+                 volume_3d=False, slices_per_subject=23):
+        from data.volume3d import VolumeReader, build_test_imgs
         self.eff_root = eff_root
         self.mean_root = mean_root
         self.mask_type = mask_type
         self.split = split
-        assert len(imgs) >0, f"len of data_root({data_root}) = 0, correct data_root in config file."
+        self.volume_3d = volume_3d
+        self.slices_per_subject = slices_per_subject
+        self.data_dir = data_root.rstrip('/*')
+        self._vr = VolumeReader()
         assert len(glob.glob(os.path.join(eff_root, "*"))) >0, f"len of eff_root = 0, correct eff_root in config file."
         assert len(glob.glob(os.path.join(mean_root, "*"))) >0, f"len of mean_root = 0, correct mean_root in config file."
 
-        if data_len > 0:
-            self.imgs = imgs[:int(data_len)]
+        self.imgs = build_test_imgs(data_root, mode, data_len, split, volume_3d, slices_per_subject)
+        # num_subject: in 3D the ids are '<subject>_<slice>.tif' -> subject; in 2D, path prefixes.
+        if volume_3d:
+            self.num_subject = sorted(set(ID.rsplit("_", 1)[0] for ID in self.imgs))
         else:
-            self.imgs = imgs[:]
-
-        if mode == 'test':
-            # Same subject selection as the SPADE dataset so all models test the
-            # identical physical subjects (controlled by `split`).
-            full_subjects = np.load('labels/split0/full_subjects.npy')
-            train_subjects = np.load('labels/split0/train_subjects.npy')
-            ids = [list(full_subjects).index(x) for x in train_subjects]
-            ids = ids[self.split::4]
-            ids = [i * 23 + x for i in [y for y in ids] for x in range(23)]
-            self.imgs = [imgs[i] for i in ids]
-            # honor data_len in test mode too (e.g. 2 subjects * 23 slices = 46 -> 2 subjects)
-            if data_len > 0:
-                self.imgs = self.imgs[:int(data_len)]
-            from experiments.common.subject_select import select_test_or_none
-            _sel = select_test_or_none(imgs)  # active only when EXP_SUBJECTS is set
-            if _sel is not None:
-                self.imgs = _sel
-
-        self.num_subject = sorted(list(set([ID.rsplit("_", 1)[0] for ID in self.imgs])))
+            self.num_subject = sorted(list(set([ID.rsplit("_", 1)[0] for ID in self.imgs])))
         print('num of sub:  ' + str(len(self.num_subject)))
 
         print(self.num_subject[:5])
@@ -132,16 +118,21 @@ class PainDataset(data.Dataset):
         cond_img_cube = []
         mask_img_cude_for_visualize = []
         for i in range(23):
-            img = tiff.imread(path + "_" + str(i).zfill(3) + ".tif")
+            slice_id = id + "_" + str(i).zfill(3) + ".tif"
+            if self.volume_3d:
+                img = self._vr.read_id(self.data_dir, slice_id, True)
+                eff_arr = self._vr.read_id(self.eff_root, slice_id, True)
+                mean_arr = self._vr.read_id(self.mean_root, slice_id, True)
+            else:
+                img = tiff.imread(path + "_" + str(i).zfill(3) + ".tif")
+                eff_arr = tiff.imread(os.path.join(self.eff_root, slice_id))
+                mean_arr = tiff.imread(os.path.join(self.mean_root, slice_id))
             img = (img - img.min()) / (img.max() - img.min())
             img = (img - 0.5) / 0.5
             img = np.expand_dims(img, 0)
             img_cube.append(img)
 
-            mask = self.get_mask_from_eff_mean(tiff.imread(os.path.join(self.eff_root, id + "_" + str(i).zfill(3) + ".tif")),
-                                             tiff.imread(os.path.join(self.mean_root, id + "_" + str(i).zfill(3) + ".tif")),
-                                             img=img
-                                             )
+            mask = self.get_mask_from_eff_mean(eff_arr, mean_arr, img=img)
             mask = np.expand_dims(mask, 0)
             mask_cube.append(mask)
 

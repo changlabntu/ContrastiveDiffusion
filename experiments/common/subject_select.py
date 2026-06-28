@@ -53,3 +53,24 @@ def select_test_or_none(imgs):
     print(f"[subject_select] EXP_SUBJECTS active: {len(subjects)} subjects -> "
           f"{len(chosen)} slices selected")
     return chosen
+
+
+def select_subjects_or_all(subjects):
+    """For volume_3d datasets: filter+order subject ids by EXP_SUBJECTS.
+
+    `subjects` is a list of subject-level ids (no _slice). Returns the subset in
+    EXP_SUBJECTS order if set; otherwise returns all subjects unchanged (the test
+    set has no legacy split to fall back to).
+    """
+    spec = os.environ.get("EXP_SUBJECTS", "").strip()
+    if not spec:
+        return subjects
+    want = _load_list(spec)
+    have = set(subjects)
+    chosen = [s for s in want if s in have]
+    missing = [s for s in want if s not in have]
+    if missing:
+        print(f"[subject_select] WARNING: {len(missing)} subjects in list not found "
+              f"in data_root, e.g. {missing[:3]}")
+    print(f"[subject_select] EXP_SUBJECTS active (volume_3d): {len(chosen)}/{len(subjects)} subjects selected")
+    return chosen
