@@ -22,7 +22,7 @@ python run.py -c <config.json> -b 8              # override batch size
 
 - `-gpu` accepts a comma list (`-gpu 0,1`); >1 GPU auto-enables `DistributedDataParallel` via `torch.multiprocessing.spawn`.
 - `inference.sh [gpu]` runs the 4 models on the held-out `womac4/test` set via the experiments
-  harness (`experiments/exp_001_perceptual/generate.py`). Its header documents every CLI arg, the
+  harness (`experiments/generate.py`). Its header documents every CLI arg, the
   hardcoded knobs (and where to change them), and GPU fan-out (`RANGE=0:372 ./inference.sh 0`).
 - Evaluate generated vs. ground-truth images with `eval.py` (FID, IS, SSIM/MS-SSIM, LPIPS, Dice/IoU):
   `python eval.py -s <ground_truth_dir> -d <generated_dir>`.
@@ -137,7 +137,7 @@ only generated temp under `experiments/**/_tmp/` is gitignored). Key pieces:
   and `test_args`: roots / `volume_3d` / `subjects_file` / `subj_range`), since `run.py` has no
   CLI for them.
 - Per experiment: `exp_NNN_*/` with `README.md` (plan) + `CONCLUSION.md` (findings) + a driver.
-  `exp_001_perceptual/generate.py` runs the 4 models; `--testset` targets womac4/test (the 745 3D set).
+  `experiments/generate.py` runs the 4 models; `--testset` targets womac4/test (the 745 3D set).
 
 ## Further docs
 

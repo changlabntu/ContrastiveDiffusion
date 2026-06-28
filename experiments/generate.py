@@ -1,4 +1,4 @@
-"""Experiment 1 -- generation step: run the 4 models on a shared subject set.
+"""Shared generation driver: run the registry models on the (held-out) test set.
 
 Subjects are controlled by exactly two things: a canonical subjects-file (the pool) and
 a range [start:end] into it. The driver passes (subjects_file, subj_range) into each
@@ -11,9 +11,9 @@ n_subjects IS the batch and must fit at 384, so the range is split into sub-rang
 <= --nsub subjects; outputs accumulate in one exp_name folder (flat <subject>_<slice>.tif).
 
 Usage (from repo root):
-    python -m experiments.exp_001_perceptual.generate --testset --dry-run     # print commands
-    python -m experiments.exp_001_perceptual.generate --testset --gpu 0       # all 4, all 745
-    python -m experiments.exp_001_perceptual.generate --testset --models winner --range 0:372 --gpu 0
+    python -m experiments.generate --testset --dry-run     # print commands
+    python -m experiments.generate --testset --gpu 0       # all 4, all 745
+    python -m experiments.generate --testset --models winner --range 0:372 --gpu 0
 """
 import argparse
 import os
@@ -148,7 +148,7 @@ def main():
     tag = f"_r{rng[0]}_{rng[1]}"
 
     steps_note = "--steps override" if args.steps is not None else ("smoke=10" if args.smoke else "per-model registry")
-    print(f"== exp 1 generation | steps={steps_note} gpu={args.gpu} nsub={nsub} subjects[{rng[0]}:{rng[1]}]/{pool_len} "
+    print(f"== generation | steps={steps_note} gpu={args.gpu} nsub={nsub} subjects[{rng[0]}:{rng[1]}]/{pool_len} "
           f"models={keys} exp_id={exp_id} testset={args.testset} {'(DRY RUN)' if args.dry_run else ''} ==")
     rc = 0
     for key in keys:

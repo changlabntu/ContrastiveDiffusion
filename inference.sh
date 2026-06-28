@@ -4,7 +4,7 @@
 #
 # Runs the 4 compared models on the held-out womac4/test set (745 subjects, stored
 # as subject-level 3D tifs) through the experiments harness:
-#     experiments/exp_001_perceptual/generate.py
+#     experiments/generate.py
 # which standardizes sampling steps, repoints the dataloader at womac4/test with
 # volume_3d, and (for the winner) volume-batches in chunks. Outputs land at
 #     $OUT_BASE/<exp_id>_<key>_s<steps>/results/{GT,Out,Mask}/<subject>_<slice>.tif
@@ -20,7 +20,7 @@
 # -----------------------------------------------------------------------------
 # FULL EXAMPLE — every CLI arg of generate.py
 # -----------------------------------------------------------------------------
-#   python -m experiments.exp_001_perceptual.generate \
+#   python -m experiments.generate \
 #     --testset \          # use womac4/test (3D volumes, 745-subject pool, volume_3d on)
 #     --models winner \    # subset of: winner,vanilla,dualE,3d   (comma list)
 #     --range 0:372 \      # subject slice of the pool, 0-indexed END-EXCLUSIVE (GPU fan-out)
@@ -73,5 +73,5 @@ ARGS=(--testset --models "$MODELS" --gpu "$GPU")
 # shellcheck disable=SC2206
 [ -n "$EXTRA" ] && ARGS+=($EXTRA)
 
-echo "+ python -m experiments.exp_001_perceptual.generate ${ARGS[*]}"
-python -m experiments.exp_001_perceptual.generate "${ARGS[@]}"
+echo "+ python -m experiments.generate ${ARGS[*]}"
+python -m experiments.generate "${ARGS[@]}"

@@ -18,14 +18,14 @@ generating the *whole* 384×384 frame, on one shared subject set?
 
 ```bash
 # from repo root — held-out test set (3D volumes, 745 subjects)
-python -m experiments.exp_001_perceptual.generate --testset --dry-run         # preview
-python -m experiments.exp_001_perceptual.generate --testset --gpu 0           # all 4
-python -m experiments.exp_001_perceptual.generate --testset --models winner --gpu 0
-python -m experiments.exp_001_perceptual.generate --testset --limit 5 --models vanilla,dualE --gpu 0
+python -m experiments.generate --testset --dry-run         # preview
+python -m experiments.generate --testset --gpu 0           # all 4
+python -m experiments.generate --testset --models winner --gpu 0
+python -m experiments.generate --testset --limit 5 --models vanilla,dualE --gpu 0
 
 # fan out the 745 across two GPUs (range is 0-indexed, end-exclusive; tiles with no overlap)
-python -m experiments.exp_001_perceptual.generate --testset --models winner --gpu 0 --range 0:372 &
-python -m experiments.exp_001_perceptual.generate --testset --models winner --gpu 1 --range 372:745 &
+python -m experiments.generate --testset --models winner --gpu 0 --range 0:372 &
+python -m experiments.generate --testset --models winner --gpu 1 --range 372:745 &
 ```
 
 - **`--testset`** points the test dataloader at `womac4/test` (subject-level 3D tifs) with
