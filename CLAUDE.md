@@ -87,20 +87,18 @@ canonical, runnable set lives in `config/finalized/`:
 | 1. Vanilla Palette | `pain.json` | `models.model` | `guided_diffusion_modules/unet.py` |
 | 2. DualE | `pain-prev.json` | `models.local_prev_guided_network` | `guided_unet.py` |
 | 3. DualE + SPADE | `pain-prev-seg-spade.json` | `models.local_prev_seg_guided_network` | `guided_spade_EnD_unet.py` |
-| 4. DualE + SPADE + division | `pain-prev-seg-spade-division.json` | (SPADE model, division dataset) | `guided_spade_EnD_unet.py` |
-| 5. 3D (Med-DDPM) | `3D_model.json` | `models.3D_network` | `medddpm_unet.py` |
+| 4. 3D (Med-DDPM) | `3D_model.json` | `models.3D_network` | `medddpm_unet.py` |
 
-There is also a contrastive/classifier-free variant (`local_prev_seg_guided_network_free`,
-`guided_spade_EnD_unet_free.py`) noted in the README as not performing well.
+(A contrastive/classifier-free variant `models/local_prev_seg_guided_network_free*.py` +
+`guided_spade_EnD_unet_free.py` exists but did not perform well; not in the canonical set.)
 
-Config directories: `config/finalized/` (curated, used by `inference.sh`), `config/local/`,
-`config/online/`, `config/runpod/` are machine-specific variants of the same experiments.
+Configs live in `config/finalized/` (the canonical, runnable set used by the registry/inference.sh).
 
 ## Datasets
 
 Dataset classes live in `data/` and are selected per-phase via the config `which_dataset` name list.
 Each variant has a matching dataset (`data.dataset`, `data.prev_dataset`,
-`data.prev_seg_spade_datasetA`, `data.prev_seg_spade_dataset_division`, `data.3D_dataset`). They
+`data.prev_seg_spade_datasetA`, `data.prev_seg_spade_dataset_cached`, `data.3D_dataset`). They
 take `data_root` (glob), plus mask roots (`eff_root`, `mean_root`) and a `mask_type`
 (`all` / `mess` / `eff` / `pain`). Note the trailing `X`/`A` suffixes on
 `prev_seg_spade_dataset*` files distinguish near-identical experiment variants.
