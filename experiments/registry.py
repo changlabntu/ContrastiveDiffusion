@@ -13,22 +13,23 @@ Inspect / validate:  python -m experiments.registry
 """
 import os
 
+from experiments.paths import DATA_BASE, CKPT_BASE  # machine-specific bases (edit experiments/paths.py)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, ".."))
 
-# Shared real-image test source (already local on this workstation). Each model's
-# config test data_root resolves here; the GT slices of EXP_SUBJECTS are the FID/KID
-# reference.
-TEST_DATA_ROOT = "/media/ExtHDD01/Dataset/paired_images/womac4/full/a/*"
+# Shared real-image test source (full/ 2D per-slice). Each model's config test
+# data_root resolves here; the GT slices of EXP_SUBJECTS are the FID/KID reference.
+TEST_DATA_ROOT = f"{DATA_BASE}/full/a/*"
 
 # Held-out test set (womac4/test): 745 subjects as subject-level 3D tifs (23,384,384).
 # a/aeff/meanA8bit are byte-identical to full/; newmask was assembled from full/seg/newmask.
 # Passed to gen_config(test_args=...) to repoint the test dataloader + enable volume_3d.
 TEST_SET = {
-    "data_root": "/media/ExtHDD01/Dataset/paired_images/womac4/test/a/*",
-    "eff_root":  "/media/ExtHDD01/Dataset/paired_images/womac4/test/aeff",
-    "mean_root": "/media/ExtHDD01/Dataset/paired_images/womac4/test/meanA8bit",
-    "seg_root":  "/media/ExtHDD01/Dataset/paired_images/womac4/test/newmask",
+    "data_root": f"{DATA_BASE}/test/a/*",
+    "eff_root":  f"{DATA_BASE}/test/aeff",
+    "mean_root": f"{DATA_BASE}/test/meanA8bit",
+    "seg_root":  f"{DATA_BASE}/test/newmask",
     "volume_3d": True,
     "slices_per_subject": 23,
 }
@@ -40,7 +41,7 @@ MODELS = {
     "winner": {
         "label": "DualE+SPADE (ROI+soft, full-frame@384)",
         "config": "config/finalized/pain-prev-seg-spade-batched.json",
-        "checkpoint": "/media/ExtHDD01/logs/painlog/Trained_10/dualE_SPADE_Decoder/135",
+        "checkpoint": f"{CKPT_BASE}/dualE_SPADE_Decoder/135",
         "test_dataset": "data.prev_seg_spade_dataset_cached",
         # acceptable minimum sampling steps (strong conditioning -> low-entropy posterior).
         "test_steps": 100,
@@ -53,7 +54,7 @@ MODELS = {
     "vanilla": {
         "label": "Vanilla Palette",
         "config": "config/finalized/pain.json",
-        "checkpoint": "/media/ExtHDD01/logs/painlog/Trained_10/vanilla/checkpoint/60",
+        "checkpoint": f"{CKPT_BASE}/vanilla/checkpoint/60",
         "test_dataset": "data.dataset",
         "test_steps": 500,  # weak conditioning (masked image only) -> needs a fine trajectory
         "run_args": [],
@@ -63,7 +64,7 @@ MODELS = {
     "dualE": {
         "label": "DualE",
         "config": "config/finalized/pain-prev.json",
-        "checkpoint": "/media/ExtHDD01/logs/painlog/Trained_10/dualE/checkpoint/105",
+        "checkpoint": f"{CKPT_BASE}/dualE/checkpoint/105",
         "test_dataset": "data.prev_dataset",
         "test_steps": 100,  # prev-slice template via 2nd encoder -> low-entropy refinement
         "run_args": [],
@@ -73,7 +74,7 @@ MODELS = {
     "3d": {
         "label": "3D (Med-DDPM)",
         "config": "config/finalized/3D_model.json",
-        "checkpoint": "/media/ExtHDD01/logs/painlog/Trained_10/3D/checkpoint/255",
+        "checkpoint": f"{CKPT_BASE}/3D/checkpoint/255",
         "test_dataset": "data.3D_dataset",
         "test_steps": 2000,  # whole-volume gen, no template/seg -> needs the full train budget
         "run_args": [],

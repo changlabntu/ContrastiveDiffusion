@@ -24,7 +24,8 @@ if __name__ == '__main__':
     lpips_score = lpips_score(PainBaseDataset(args.src), PainBaseDataset(args.dst))
     print('LPIPS score: {}'.format(lpips_score))
 
-    tse_bone_model = torch.load("/media/ExtHDD01/logs/painlog/Trained_10/atten_0706.pth")
+    from experiments.paths import ATTEN_MODEL
+    tse_bone_model = torch.load(ATTEN_MODEL)
     dice, iou = dice_iou_cal_culator(PainBaseDataset(args.src), PainBaseDataset(args.dst), tse_bone_model)
     print("dice: {}".format(dice))
     print("iou: {}".format(iou))

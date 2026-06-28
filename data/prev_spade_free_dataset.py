@@ -68,7 +68,8 @@ class PainDataset(data.Dataset):
         ])
         self.image_size = image_size
 
-        self.model = torch.load('/media/ExtHDD01/logs/painlog/Trained_10/atten_0706.pth', map_location='cpu').eval()
+        from experiments.paths import ATTEN_MODEL
+        self.model = torch.load(ATTEN_MODEL, map_location='cpu').eval()
         self.contra_model = torch.load('/media/ExtHDD01/logs/painlog/Trained_10/net_g_model_epoch_200.pth', map_location='cpu').eval()
         self.contra_pool = nn.AdaptiveMaxPool3d(output_size=(1, 1, 1))
         self.contra_projection = self.contra_model.projection

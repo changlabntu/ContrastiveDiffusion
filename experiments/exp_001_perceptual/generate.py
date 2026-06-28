@@ -25,6 +25,7 @@ import numpy as np
 
 from experiments import registry
 from experiments.common.gen_config import gen_config
+from experiments.paths import OUT_BASE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = registry.REPO
@@ -50,7 +51,8 @@ def sh(cmd, env, dry):
 def run_baseline(key, steps, gpu, batch, exp_name, dry, exp_subjects, test_args=None):
     m = registry.get(key)
     cfg = gen_config(registry.config_path(key),
-                     os.path.join(TMP, f"{exp_name}.json"), n_timestep=steps, test_args=test_args)
+                     os.path.join(TMP, f"{exp_name}.json"), n_timestep=steps, test_args=test_args,
+                     base_dir=OUT_BASE)
     cmd = ["python", "run.py", "-p", "test", "-c", cfg, "-gpu", gpu,
            "-b", str(batch), "--exp_name", exp_name] + m["run_args"]
     return sh(cmd, {"EXP_SUBJECTS": exp_subjects}, dry)
@@ -70,7 +72,7 @@ def run_winner(key, steps, gpu, nsub, exp_name, dry, subjects_file, test_args=No
             np.save(clist, np.array(chunk, dtype=object))
         cfg = gen_config(registry.config_path(key),
                          os.path.join(TMP, f"{exp_name}_chunk{ci:02d}.json"),
-                         n_timestep=steps, n_subjects=w, test_args=test_args)
+                         n_timestep=steps, n_subjects=w, test_args=test_args, base_dir=OUT_BASE)
         cmd = ["python", "run.py", "-p", "test", "-c", cfg, "-gpu", gpu,
                "-b", str(w), "--exp_name", exp_name] + m["run_args"]
         rc |= sh(cmd, {"EXP_SUBJECTS": clist}, dry)
