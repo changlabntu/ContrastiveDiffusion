@@ -42,24 +42,51 @@ def volume_slice_count(data_root, subject):
     return tiff.imread(os.path.join(d, subject + ".tif")).shape[0]
 
 
-def build_test_imgs(data_root, mode, data_len, split, volume_3d, slices_per_subject,
-                    save_test_ids=False):
-    """Build a dataset's self.imgs (2D per-slice paths, or 3D synthetic per-slice ids).
+def _subject_of_path(p):
+    """2D per-slice path -> subject id (drop dir, ext, and trailing _<slice>)."""
+    return os.path.splitext(os.path.basename(p))[0].rsplit("_", 1)[0]
 
-    Centralizes the test-mode subject selection shared by all loaders:
-      - volume_3d: glob subject volumes -> select via EXP_SUBJECTS -> expand to ids;
-      - 2D: legacy train[split::4] selection, overridden by EXP_SUBJECTS when set.
+
+def build_test_imgs(data_root, mode, data_len, split, volume_3d, slices_per_subject,
+                    subjects_file=None, subj_range=None, save_test_ids=False):
+    """Build self.imgs (2D per-slice paths, or 3D synthetic per-slice ids).
+
+    Single subject-selection mechanism -- no env vars: in test mode, if `subjects_file`
+    is given, the subjects are that list sliced by `subj_range=[start, end]` (0-indexed,
+    end-exclusive); selection works for both the 2D (per-slice files) and volume_3d
+    (per-subject volumes) layouts. Without `subjects_file`, falls back to the original
+    train[split::4] split (so finalized configs / training behave as before).
     """
     import numpy as np
     imgs = sorted(glob.glob(data_root))
     assert len(imgs) > 0, f"len of data_root({data_root}) = 0, correct data_root in config file."
-    if volume_3d:
-        from experiments.common.subject_select import select_subjects_or_all
-        subjects = [os.path.splitext(os.path.basename(p))[0] for p in imgs]
-        if mode == 'test':
-            subjects = select_subjects_or_all(subjects)
-        return make_ids(subjects, slices_per_subject)
 
+    if mode == 'test' and subjects_file:
+        subs = [str(s) for s in np.load(subjects_file, allow_pickle=True)]
+        if subj_range is not None:
+            subs = subs[int(subj_range[0]):int(subj_range[1])]
+        rank = {s: i for i, s in enumerate(subs)}
+        want = set(subs)
+        if volume_3d:
+            have = {os.path.splitext(os.path.basename(p))[0] for p in imgs}
+            chosen = [s for s in subs if s in have]
+            missing = [s for s in subs if s not in have]
+            if missing:
+                print(f"[build_test_imgs] WARNING: {len(missing)} subjects not in {data_root}, e.g. {missing[:3]}")
+            print(f"[build_test_imgs] subjects_file+range: {len(chosen)} subjects x {slices_per_subject} slices")
+            return make_ids(chosen, slices_per_subject)
+        sel = [p for p in imgs if _subject_of_path(p) in want]
+        sel.sort(key=lambda p: (rank[_subject_of_path(p)], os.path.basename(p)))
+        print(f"[build_test_imgs] subjects_file+range: "
+              f"{len(set(_subject_of_path(p) for p in sel))} subjects -> {len(sel)} slices")
+        if save_test_ids:
+            np.save("test_ids.npy", sel)
+        return sel
+
+    # ---- legacy fallback (no subjects_file): original train[split::4] selection ----
+    if volume_3d:
+        subjects = [os.path.splitext(os.path.basename(p))[0] for p in imgs]
+        return make_ids(subjects, slices_per_subject)
     out = imgs[:int(data_len)] if data_len > 0 else imgs[:]
     if mode == 'test':
         full_subjects = np.load('labels/split0/full_subjects.npy')
@@ -69,10 +96,6 @@ def build_test_imgs(data_root, mode, data_len, split, volume_3d, slices_per_subj
         out = [imgs[i] for i in ids]
         if data_len > 0:
             out = out[:int(data_len)]
-        from experiments.common.subject_select import select_test_or_none
-        _sel = select_test_or_none(imgs)  # active only when EXP_SUBJECTS is set
-        if _sel is not None:
-            out = _sel
         if save_test_ids:
             np.save("test_ids.npy", out)
     return out

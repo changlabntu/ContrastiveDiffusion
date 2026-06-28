@@ -53,55 +53,22 @@ def to_8bit(img):
 
 class PainDataset(data.Dataset):
     def __init__(self, data_root, eff_root, mean_root, data_len=-1, image_size=[384, 384], mode='train', mask_type="all", split=3,
-                 volume_3d=False, slices_per_subject=23):
-        # mask_type should be in ["all", "eff", "mess"]
-        # images data root
-        imgs = sorted(glob.glob(data_root))  # 2D: per-slice files; 3D: per-subject volumes
+                 volume_3d=False, slices_per_subject=23, subjects_file=None, subj_range=None):
+        from data.volume3d import VolumeReader, build_test_imgs
         self.eff_root = eff_root
         self.mean_root = mean_root
         self.mask_type = mask_type
         self.split = split
-        # 3D-volume test I/O (womac4/test layout): read slice s out of <subject>.tif
-        from data.volume3d import VolumeReader
         self.volume_3d = volume_3d
         self.slices_per_subject = slices_per_subject
         self.data_dir = data_root.rstrip('/*')
         self._vr = VolumeReader()
         assert mask_type in ["all", "mess", "pain"], f"mask_type should be in [all, eff, mess] but got {mask_type}."
-        assert len(imgs) >0, f"len of data_root({data_root}) = 0, correct data_root in config file."
         assert len(glob.glob(os.path.join(eff_root, "*"))) >0, f"len of eff_root = 0, correct eff_root in config file."
         assert len(glob.glob(os.path.join(mean_root, "*"))) >0, f"len of mean_root = 0, correct mean_root in config file."
-
-        if volume_3d:
-            from data.volume3d import subjects_from_glob, make_ids
-            from experiments.common.subject_select import select_subjects_or_all
-            subjects = subjects_from_glob(data_root)
-            if mode == 'test':
-                subjects = select_subjects_or_all(subjects)
-            self.imgs = make_ids(subjects, slices_per_subject)  # synthetic <subject>_<slice>.tif ids
-        else:
-            if data_len > 0:
-                self.imgs = imgs[:int(data_len)]
-            else:
-                self.imgs = imgs[:]
-
-            if mode == 'test':
-                # Same subject selection as the SPADE dataset so all models test the
-                # identical physical subjects (controlled by `split`).
-                full_subjects = np.load('labels/split0/full_subjects.npy')
-                train_subjects = np.load('labels/split0/train_subjects.npy')
-                ids = [list(full_subjects).index(x) for x in train_subjects]
-                ids = ids[self.split::4]
-                ids = [i * 23 + x for i in [y for y in ids] for x in range(23)]
-                self.imgs = [imgs[i] for i in ids]
-                # honor data_len in test mode too (e.g. 2 subjects * 23 slices = 46)
-                if data_len > 0:
-                    self.imgs = self.imgs[:int(data_len)]
-                from experiments.common.subject_select import select_test_or_none
-                _sel = select_test_or_none(imgs)  # active only when EXP_SUBJECTS is set
-                if _sel is not None:
-                    self.imgs = _sel
-                np.save("test_ids.npy", self.imgs)
+        # subjects = subjects_file sliced by subj_range (test); else legacy split. (data/volume3d.py)
+        self.imgs = build_test_imgs(data_root, mode, data_len, split, volume_3d, slices_per_subject,
+                                    subjects_file=subjects_file, subj_range=subj_range)
 
         self.tfs = A.Compose([
             A.Resize(width=image_size[0], height=image_size[1]),

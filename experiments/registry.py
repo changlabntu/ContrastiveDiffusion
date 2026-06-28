@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, ".."))
 
 # Shared real-image test source (full/ 2D per-slice). Each model's config test
-# data_root resolves here; the GT slices of EXP_SUBJECTS are the FID/KID reference.
+# data_root resolves here; the GT slices of the selected subjects are the FID/KID reference.
 TEST_DATA_ROOT = f"{DATA_BASE}/full/a/*"
 
 # Held-out test set (womac4/test): 745 subjects as subject-level 3D tifs (23,384,384).

@@ -57,9 +57,9 @@ Everything is wired through JSON configs that are parsed in `core/praser.py::par
   `{base_dir}/{exp_name}/results/{GT,Out,Mask}/<subject>_<slice>.tif` (flat — no phase/epoch/run subdirs).
   Do not leave outputs in `/tmp`/scratch or AWS paths (`/home/ubuntu/...`); keep `base_dir` on
   the SSD. (Older runs live on `/media/ghc/Ghc_data3/OAI_diffusion_final/Diffusion_out/`.)
-- Config paths are absolute and machine-specific. For the experiments harness, the per-model
-  checkpoints and the test data roots are centralized in `experiments/registry.py` +
-  `experiments/paths.py` (edit those, or set `OAI_*` env vars, to move machines).
+- Config paths are absolute and machine-specific (this workstation `/media/ExtHDD01/...` vs. the
+  AWS box `/home/ubuntu/Data/...`). See `docs/INFERENCE.md` for the exact per-model checkpoint
+  and dataset paths and the local-vs-AWS repoint table.
 
 ## Architecture / control flow
 
@@ -87,18 +87,20 @@ canonical, runnable set lives in `config/finalized/`:
 | 1. Vanilla Palette | `pain.json` | `models.model` | `guided_diffusion_modules/unet.py` |
 | 2. DualE | `pain-prev.json` | `models.local_prev_guided_network` | `guided_unet.py` |
 | 3. DualE + SPADE | `pain-prev-seg-spade.json` | `models.local_prev_seg_guided_network` | `guided_spade_EnD_unet.py` |
-| 4. 3D (Med-DDPM) | `3D_model.json` | `models.3D_network` | `medddpm_unet.py` |
+| 4. DualE + SPADE + division | `pain-prev-seg-spade-division.json` | (SPADE model, division dataset) | `guided_spade_EnD_unet.py` |
+| 5. 3D (Med-DDPM) | `3D_model.json` | `models.3D_network` | `medddpm_unet.py` |
 
-(A contrastive/classifier-free variant `models/local_prev_seg_guided_network_free*.py` +
-`guided_spade_EnD_unet_free.py` exists but did not perform well; not in the canonical set.)
+There is also a contrastive/classifier-free variant (`local_prev_seg_guided_network_free`,
+`guided_spade_EnD_unet_free.py`) noted in the README as not performing well.
 
-Configs live in `config/finalized/` (the canonical, runnable set used by the registry/inference.sh).
+Config directories: `config/finalized/` (curated, used by `inference.sh`), `config/local/`,
+`config/online/`, `config/runpod/` are machine-specific variants of the same experiments.
 
 ## Datasets
 
 Dataset classes live in `data/` and are selected per-phase via the config `which_dataset` name list.
 Each variant has a matching dataset (`data.dataset`, `data.prev_dataset`,
-`data.prev_seg_spade_datasetA`, `data.prev_seg_spade_dataset_cached`, `data.3D_dataset`). They
+`data.prev_seg_spade_datasetA`, `data.prev_seg_spade_dataset_division`, `data.3D_dataset`). They
 take `data_root` (glob), plus mask roots (`eff_root`, `mean_root`) and a `mask_type`
 (`all` / `mess` / `eff` / `pain`). Note the trailing `X`/`A` suffixes on
 `prev_seg_spade_dataset*` files distinguish near-identical experiment variants.
@@ -127,16 +129,17 @@ only generated temp under `experiments/**/_tmp/` is gitignored). Key pieces:
 - `experiments/registry.py` — single source of truth for the 4 compared models (winner SPADE-ROI,
   vanilla, dualE, 3D): config, checkpoint, per-model `test_steps` (100/100/500/2000), and the
   `TEST_SET` roots (womac4/test + `volume_3d`).
-- `experiments/common/subject_select.py` — shared subject selection driven by env var `EXP_SUBJECTS`
-  (a `.npy`/`.txt` list); identical set across all models. `subjects_100.npy` (full/ legacy pool) and
-  `subjects_test745.npy` (the test set).
+- Subject selection = **one canonical subjects-file + a range**. The driver passes
+  `subjects_file` (the pool: `subjects_test745.npy` or `subjects_100.npy`) and `subj_range`
+  `[start,end]` into each model's config; `data/volume3d.py::build_test_imgs` slices the list and
+  selects (works for both 2D `full/` and `volume_3d` `test/`). No env vars, no shard files.
 - `experiments/common/gen_config.py` — patches config-only knobs (`n_timestep`, `n_subjects`,
-  and `test_args` to repoint roots / enable `volume_3d`), since `run.py` has no CLI for them.
+  and `test_args`: roots / `volume_3d` / `subjects_file` / `subj_range`), since `run.py` has no
+  CLI for them.
 - Per experiment: `exp_NNN_*/` with `README.md` (plan) + `CONCLUSION.md` (findings) + a driver.
   `exp_001_perceptual/generate.py` runs the 4 models; `--testset` targets womac4/test (the 745 3D set).
 
 ## Further docs
 
-`docs/MODEL_FEATURES.md` (per-model architecture), `docs/EXPERIMENTS.md` (CVPR-draft
-contributions + benchmarks). How to run inference: `inference.sh` header +
-`experiments/exp_001_perceptual/README.md`.
+`docs/INFERENCE.md` (per-model checkpoints, paths, machine notes, test-set layout),
+`docs/INFERENCE_ROI.md`, `docs/MODEL_FEATURES.md`, `docs/EXPERIMENTS.md`.

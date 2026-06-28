@@ -37,9 +37,9 @@ python -m experiments.exp_001_perceptual.generate --testset --models winner --gp
   per-model — **`vanilla 8`, `dualE 1` (forced; its autoregression keys on a scalar slice index),
   `3d 1`** — override with `--batch`.
 - **Winner**: the batched/cached dataset uses `n_subjects` *as the batch*, which can't be the
-  whole set at 384². Run in chunks of `--nsub` (default 10) subjects — each chunk a per-chunk
-  `EXP_SUBJECTS` list with `n_subjects = batch = chunk width`. Outputs accumulate in one
-  `exp_name` folder (flat `<subject>_<slice>.tif`, no collisions).
+  whole set at 384². The range is split into sub-ranges of `--nsub` (default 10) subjects — each
+  chunk is just a narrower `subj_range` with `n_subjects = batch = chunk width`. Outputs accumulate
+  in one `exp_name` folder (flat `<subject>_<slice>.tif`, no collisions).
 - Subsetting / fan-out: `--limit N` (first N) or `--range START:END` (0-indexed, end-exclusive).
   The output folder (`exp_name`, e.g. `test_winner_s100`) is **not** tagged with the range, so
   concurrent GPU shards all write into the **same** result tree (different subjects → different

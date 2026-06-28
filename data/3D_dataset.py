@@ -50,7 +50,7 @@ def to_8bit(img):
 
 class PainDataset(data.Dataset):
     def __init__(self, data_root, eff_root, mean_root, data_len=-1, image_size=[384, 384], mode='train', mask_type="all", split=3,
-                 volume_3d=False, slices_per_subject=23):
+                 volume_3d=False, slices_per_subject=23, subjects_file=None, subj_range=None):
         from data.volume3d import VolumeReader, build_test_imgs
         self.eff_root = eff_root
         self.mean_root = mean_root
@@ -63,7 +63,8 @@ class PainDataset(data.Dataset):
         assert len(glob.glob(os.path.join(eff_root, "*"))) >0, f"len of eff_root = 0, correct eff_root in config file."
         assert len(glob.glob(os.path.join(mean_root, "*"))) >0, f"len of mean_root = 0, correct mean_root in config file."
 
-        self.imgs = build_test_imgs(data_root, mode, data_len, split, volume_3d, slices_per_subject)
+        self.imgs = build_test_imgs(data_root, mode, data_len, split, volume_3d, slices_per_subject,
+                                    subjects_file=subjects_file, subj_range=subj_range)
         # num_subject: in 3D the ids are '<subject>_<slice>.tif' -> subject; in 2D, path prefixes.
         if volume_3d:
             self.num_subject = sorted(set(ID.rsplit("_", 1)[0] for ID in self.imgs))

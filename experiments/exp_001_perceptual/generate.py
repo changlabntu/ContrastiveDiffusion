@@ -1,20 +1,19 @@
-"""Experiment 1 -- generation step: run all 4 models on the shared 100-subject set.
+"""Experiment 1 -- generation step: run the 4 models on a shared subject set.
 
-Full-frame 384, standardized sampling steps (default 200), same subjects for every
-model (EXP_SUBJECTS). Writes images to the SSD under per-model exp_names; metrics
-(FID/KID/LPIPS) are a separate later step that reads those folders.
+Subjects are controlled by exactly two things: a canonical subjects-file (the pool) and
+a range [start:end] into it. The driver passes (subjects_file, subj_range) into each
+model's config (via gen_config), and the dataset slices+selects -- no env vars, no shard
+files. Full-frame 384, per-model sampling steps. Writes images to the SSD under per-model
+exp_names; metrics (FID/KID/LPIPS) are a separate later step.
 
-Baselines (vanilla, dualE, 3d): one run each over all 100 subjects with normal
-batching. Winner (batched/cached SPADE): n_subjects IS the batch and must fit at
-384, so it is run in chunks of --nsub subjects, each chunk a per-chunk EXP_SUBJECTS
-list; outputs accumulate in one exp_name folder (flat <subject>_<slice>.tif layout,
-so chunks never collide).
+Baselines (vanilla, dualE, 3d): one run each over the range. Winner (batched/cached SPADE):
+n_subjects IS the batch and must fit at 384, so the range is split into sub-ranges of
+<= --nsub subjects; outputs accumulate in one exp_name folder (flat <subject>_<slice>.tif).
 
 Usage (from repo root):
-    python -m experiments.exp_001_perceptual.generate --dry-run         # print commands
-    python -m experiments.exp_001_perceptual.generate --gpu 0           # run all 4
-    python -m experiments.exp_001_perceptual.generate --models winner   # one model
-    python -m experiments.exp_001_perceptual.generate --steps 200 --nsub 10 --batch 8
+    python -m experiments.exp_001_perceptual.generate --testset --dry-run     # print commands
+    python -m experiments.exp_001_perceptual.generate --testset --gpu 0       # all 4, all 745
+    python -m experiments.exp_001_perceptual.generate --testset --models winner --range 0:372 --gpu 0
 """
 import argparse
 import os
@@ -39,17 +38,17 @@ DEFAULT_BATCH = {"vanilla": 8, "dualE": 1, "3d": 1}
 FORCE_BATCH = {"dualE": 1}
 
 
-def sh(cmd, env, dry):
-    """Print and (unless dry) run a command in the repo root with extra env."""
-    print("  $", " ".join(cmd), f"   [EXP_SUBJECTS={env.get('EXP_SUBJECTS')}]")
+def sh(cmd, dry):
+    """Print and (unless dry) run a command in the repo root."""
+    print("  $", " ".join(cmd))
     if dry:
         return 0
-    full = dict(os.environ, **env)
-    return subprocess.call(cmd, cwd=REPO, env=full)
+    return subprocess.call(cmd, cwd=REPO, env=dict(os.environ))
 
 
-def run_baseline(key, steps, gpu, batch, exp_name, dry, exp_subjects, test_args=None, tmp_tag=None):
-    # exp_name = output folder (shared across fan-out shards); tmp_tag = unique _tmp file stem
+def run_baseline(key, steps, gpu, batch, exp_name, dry, test_args, tmp_tag=None):
+    # exp_name = output folder (shared across fan-out shards); tmp_tag = unique _tmp file stem.
+    # Subjects come entirely from test_args (subjects_file + subj_range), patched into the config.
     m = registry.get(key)
     tmp_tag = tmp_tag or exp_name
     cfg = gen_config(registry.config_path(key),
@@ -57,29 +56,29 @@ def run_baseline(key, steps, gpu, batch, exp_name, dry, exp_subjects, test_args=
                      base_dir=OUT_BASE)
     cmd = ["python", "run.py", "-p", "test", "-c", cfg, "-gpu", gpu,
            "-b", str(batch), "--exp_name", exp_name] + m["run_args"]
-    return sh(cmd, {"EXP_SUBJECTS": exp_subjects}, dry)
+    return sh(cmd, dry)
 
 
-def run_winner(key, steps, gpu, nsub, exp_name, dry, subjects_file, test_args=None, tmp_tag=None):
-    # exp_name = output folder (shared across fan-out shards); tmp_tag = unique _tmp file stem
+def run_winner(key, steps, gpu, nsub, exp_name, dry, test_args, rng, tmp_tag=None):
+    # winner needs n_subjects == batch (can't be the whole range at 384), so split the
+    # range into sub-ranges of <= nsub subjects -- each chunk is just a narrower subj_range.
     m = registry.get(key)
     tmp_tag = tmp_tag or exp_name
-    subs = [str(s) for s in np.load(subjects_file, allow_pickle=True)]
-    chunks = [subs[i:i + nsub] for i in range(0, len(subs), nsub)]
-    print(f"  winner: {len(subs)} subjects -> {len(chunks)} chunks of <= {nsub} "
+    start, end = rng
+    starts = list(range(start, end, nsub))
+    print(f"  winner: subjects[{start}:{end}] = {end - start} -> {len(starts)} chunks of <= {nsub} "
           f"(batch == chunk width, full-frame 384)")
     rc = 0
-    for ci, chunk in enumerate(chunks):
-        w = len(chunk)  # last chunk may be smaller; n_subjects and batch must match it
-        clist = os.path.join(TMP, f"{tmp_tag}_chunk{ci:02d}.npy")
-        if not dry:
-            np.save(clist, np.array(chunk, dtype=object))
+    for ci, cs in enumerate(starts):
+        ce = min(cs + nsub, end)
+        w = ce - cs
         cfg = gen_config(registry.config_path(key),
                          os.path.join(TMP, f"{tmp_tag}_chunk{ci:02d}.json"),
-                         n_timestep=steps, n_subjects=w, test_args=test_args, base_dir=OUT_BASE)
+                         n_timestep=steps, n_subjects=w,
+                         test_args={**test_args, "subj_range": [cs, ce]}, base_dir=OUT_BASE)
         cmd = ["python", "run.py", "-p", "test", "-c", cfg, "-gpu", gpu,
                "-b", str(w), "--exp_name", exp_name] + m["run_args"]
-        rc |= sh(cmd, {"EXP_SUBJECTS": clist}, dry)
+        rc |= sh(cmd, dry)
     return rc
 
 
@@ -119,42 +118,37 @@ def main():
     nsub = args.nsub if args.nsub is not None else (2 if args.smoke else 10)
     limit = 2 if args.smoke else args.limit           # None => all subjects
 
-    # subject pool + test-dataset repointing: womac4/test (745, 3D volumes) vs full/ (100)
-    test_args = registry.TEST_SET if args.testset else None
+    # Subjects = one canonical list path + a range. Nothing else: the dataset is told
+    # (subjects_file, subj_range) via the config (gen_config test_args) and slices/selects.
     canon_file = os.path.join(REPO, "experiments", "common",
                               "subjects_test745.npy" if args.testset else "subjects_100.npy")
+    pool_len = len(np.load(canon_file, allow_pickle=True))
 
-    # range START:END (0-indexed, end-exclusive) takes precedence over --limit (= 0:N)
-    rng = None
+    # range START:END (0-indexed, end-exclusive); --limit N == --range 0:N; default = whole pool
     if args.range is not None:
         a, b = args.range.split(":")
         rng = (int(a), int(b))
     elif limit is not None:
         rng = (0, limit)
-
-    # exp_id (= output folder) stays CLEAN of the range, so fan-out shards all write to the
-    # same tree (e.g. test_winner_s100). The range only tags the _tmp file stems so concurrent
-    # GPU processes don't clobber each other's generated configs / chunk lists.
-    exp_id = args.exp_id if args.exp_id is not None else ("smoke" if args.smoke else ("test" if args.testset else "exp001"))
-    tag = f"_r{rng[0]}_{rng[1]}" if rng is not None else ""   # _tmp uniqueness only
-
-    if rng is not None:
-        # slice the pool -> _tmp shard; used by baselines AND winner chunks
-        pool = [str(s) for s in np.load(canon_file, allow_pickle=True)]
-        subs = pool[rng[0]:rng[1]]
-        if not subs:
-            sys.exit(f"--range {rng[0]}:{rng[1]} selects 0 subjects (pool size {len(pool)})")
-        subj_file = os.path.join(TMP, f"subjects_{exp_id}{tag}.npy")
-        np.save(subj_file, np.array(subs, dtype=object))  # tiny; written even in dry-run
-        winner_subjects = subj_file
-        baseline_subjects = subj_file
-        print(f"[{exp_id}] subjects[{rng[0]}:{rng[1]}] = {len(subs)} of {len(pool)}: {subs[:3]}{' ...' if len(subs) > 3 else ''}")
     else:
-        winner_subjects = canon_file                  # full pool, chunked
-        baseline_subjects = canon_file                # full pool in one run
+        rng = (0, pool_len)
+    rng = (max(0, rng[0]), min(rng[1], pool_len))
+    if rng[0] >= rng[1]:
+        sys.exit(f"range {rng[0]}:{rng[1]} selects 0 subjects (pool size {pool_len})")
+
+    # base test-dataset args: repoint to womac4/test (+ volume_3d) for --testset; always carry
+    # the subjects-file path. subj_range is added per call (whole range for baselines, per-chunk
+    # for the winner).
+    base_test_args = dict(registry.TEST_SET) if args.testset else {}
+    base_test_args["subjects_file"] = canon_file
+
+    # exp_id (= output folder) stays CLEAN of the range, so fan-out shards share one tree;
+    # the range only tags the _tmp file stems so concurrent processes don't clobber each other.
+    exp_id = args.exp_id if args.exp_id is not None else ("smoke" if args.smoke else ("test" if args.testset else "exp001"))
+    tag = f"_r{rng[0]}_{rng[1]}"
 
     steps_note = "--steps override" if args.steps is not None else ("smoke=10" if args.smoke else "per-model registry")
-    print(f"== exp 1 generation | steps={steps_note} gpu={args.gpu} nsub={nsub} "
+    print(f"== exp 1 generation | steps={steps_note} gpu={args.gpu} nsub={nsub} subjects[{rng[0]}:{rng[1]}]/{pool_len} "
           f"models={keys} exp_id={exp_id} testset={args.testset} {'(DRY RUN)' if args.dry_run else ''} ==")
     rc = 0
     for key in keys:
@@ -163,13 +157,14 @@ def main():
         tmp_tag = f"{exp_name}{tag}"            # _tmp file stem (unique per shard)
         print(f"\n--- {key}: {registry.get(key)['label']} (steps={steps}) -> exp_name={exp_name} ---")
         if key == "winner":
-            rc |= run_winner(key, steps, args.gpu, nsub, exp_name, args.dry_run, winner_subjects, test_args, tmp_tag)
+            rc |= run_winner(key, steps, args.gpu, nsub, exp_name, args.dry_run, base_test_args, rng, tmp_tag)
         else:
             if key in FORCE_BATCH:
                 batch = FORCE_BATCH[key]
             else:
                 batch = args.batch if args.batch is not None else DEFAULT_BATCH[key]
-            rc |= run_baseline(key, steps, args.gpu, batch, exp_name, args.dry_run, baseline_subjects, test_args, tmp_tag)
+            test_args = {**base_test_args, "subj_range": [rng[0], rng[1]]}
+            rc |= run_baseline(key, steps, args.gpu, batch, exp_name, args.dry_run, test_args, tmp_tag)
     print(f"\n== done (exit {rc}). outputs under each config's base_dir/<exp_name>/results ==")
     sys.exit(rc)
 
