@@ -79,7 +79,8 @@ def run_winner(key, steps, gpu, nsub, exp_name, dry, subjects_file, test_args=No
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--steps", type=int, default=None, help="sampling steps (default 200; smoke 10)")
+    ap.add_argument("--steps", type=int, default=None,
+                    help="sampling steps override (default: per-model registry test_steps; smoke 10)")
     ap.add_argument("--gpu", default="0", help="gpu id(s) passed to run.py -gpu")
     ap.add_argument("--batch", type=int, default=None, help="override baseline batch")
     ap.add_argument("--nsub", type=int, default=None, help="winner chunk width == its batch (default 10; smoke 2)")
