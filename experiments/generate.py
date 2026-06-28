@@ -19,6 +19,7 @@ import argparse
 import os
 import subprocess
 import sys
+import time
 
 import numpy as np
 
@@ -39,14 +40,16 @@ FORCE_BATCH = {"dualE": 1}
 
 
 def sh(cmd, dry):
-    """Print and (unless dry) run a command in the repo root."""
+    """Print and (unless dry) run a command in the repo root. Returns (returncode, wall_seconds)."""
     print("  $", " ".join(cmd))
     if dry:
-        return 0
-    return subprocess.call(cmd, cwd=REPO, env=dict(os.environ))
+        return 0, 0.0
+    t0 = time.time()
+    rc = subprocess.call(cmd, cwd=REPO, env=dict(os.environ))
+    return rc, time.time() - t0
 
 
-def run_baseline(key, steps, gpu, batch, exp_name, dry, test_args, tmp_tag=None):
+def run_baseline(key, steps, gpu, batch, exp_name, dry, test_args, tmp_tag=None, n_subjects=None):
     # exp_name = output folder (shared across fan-out shards); tmp_tag = unique _tmp file stem.
     # Subjects come entirely from test_args (subjects_file + subj_range), patched into the config.
     m = registry.get(key)
@@ -56,7 +59,10 @@ def run_baseline(key, steps, gpu, batch, exp_name, dry, test_args, tmp_tag=None)
                      base_dir=OUT_BASE)
     cmd = ["python", "run.py", "-p", "test", "-c", cfg, "-gpu", gpu,
            "-b", str(batch), "--exp_name", exp_name] + m["run_args"]
-    return sh(cmd, dry)
+    rc, t = sh(cmd, dry)
+    if t and n_subjects:
+        print(f"  [time] {exp_name}: {n_subjects} subjects in {t:.0f}s = {t / n_subjects:.1f}s/subject (avg)")
+    return rc
 
 
 def winner_flags(default_run_args, roi, mask_edge, prev_init):
@@ -95,6 +101,7 @@ def run_winner(key, steps, gpu, nsub, exp_name, dry, test_args, rng, tmp_tag=Non
     print(f"  winner: subjects[{start}:{end}] = {end - start} -> {len(starts)} chunks of <= {nsub} "
           f"| {' '.join(flags)}")
     rc = 0
+    times = []  # (wall_seconds, n_subjects_in_chunk)
     for ci, cs in enumerate(starts):
         ce = min(cs + nsub, end)
         w = ce - cs
@@ -104,7 +111,16 @@ def run_winner(key, steps, gpu, nsub, exp_name, dry, test_args, rng, tmp_tag=Non
                          test_args={**test_args, "subj_range": [cs, ce]}, base_dir=OUT_BASE)
         cmd = ["python", "run.py", "-p", "test", "-c", cfg, "-gpu", gpu,
                "-b", str(w), "--exp_name", exp_name] + flags
-        rc |= sh(cmd, dry)
+        r, t = sh(cmd, dry)
+        rc |= r
+        if t:
+            # subjects in a chunk run in parallel (batch), so per-subject is amortized over w
+            print(f"  [time] chunk {ci:02d} subjects[{cs}:{ce}] ({w}): {t:.0f}s = {t / w:.1f}s/subject")
+            times.append((t, w))
+    if times:
+        T = sum(t for t, _ in times)
+        N = sum(w for _, w in times)
+        print(f"  [time] {exp_name} AVERAGE: {T / N:.1f}s/subject over {N} subjects ({T:.0f}s total)")
     return rc
 
 
@@ -204,7 +220,8 @@ def main():
             else:
                 batch = args.batch if args.batch is not None else DEFAULT_BATCH[key]
             test_args = {**base_test_args, "subj_range": [rng[0], rng[1]]}
-            rc |= run_baseline(key, steps, args.gpu, batch, exp_name, args.dry_run, test_args, tmp_tag)
+            rc |= run_baseline(key, steps, args.gpu, batch, exp_name, args.dry_run, test_args, tmp_tag,
+                               n_subjects=rng[1] - rng[0])
     print(f"\n== done (exit {rc}). outputs under each config's base_dir/<exp_name>/results ==")
     sys.exit(rc)
 
