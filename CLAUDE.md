@@ -136,10 +136,22 @@ only generated temp under `experiments/**/_tmp/` is gitignored). Key pieces:
 - `experiments/common/gen_config.py` — patches config-only knobs (`n_timestep`, `n_subjects`,
   and `test_args`: roots / `volume_3d` / `subjects_file` / `subj_range`), since `run.py` has no
   CLI for them.
-- Per experiment: `exp_NNN_*/` with `README.md` (plan) + `CONCLUSION.md` (findings) + a driver.
-  `experiments/generate.py` runs the 4 models; `--testset` targets womac4/test (the 745 3D set).
+- `experiments/generate.py` — the shared driver. `--testset` targets womac4/test (745, 3D);
+  `--range START:END` slices the pool (fan-out to GPUs writes to one shared tree); per-model
+  `--steps`; and **winner-only** `--roi R0 R1 C0 C1` / `--mask-edge hard|soft` / `--prev-init`
+  override the registry defaults and tag the `exp_name` (`test_winner_roi128_s200`, `_hard`, …).
+- Per experiment: `exp_NNN_*/` = `README.md` (plan) + `CONCLUSION.md` (findings) + a thin `run.sh`
+  that calls the shared driver. Current experiments:
+  - **exp_001_perceptual** — the 4 models at **full-frame 384** on the test set (`run.sh`; also `inference.sh`).
+  - **exp_002_roi** — **winner-only ROI** inpainting: centered 128²/256² boxes (`BOX=`), `EDGE=`,
+    plus custom boxes via `--roi` on the driver.
+
+**Status (latest): the winner ROI test (exp_002) is done** on `womac4/test` at 200 steps. ROI
+speed is ≈ pixel-area-proportional (ROI-128 ≈7×, ROI-256 ≈2.3× vs full-384); mask edge has no
+speed cost and **soft is the default** (its feather removes the ROI-border seam). Next step:
+quality metrics (FID/KID/LPIPS) on the ROI crop. See `experiments/exp_002_roi/CONCLUSION.md`.
 
 ## Further docs
 
 `docs/INFERENCE.md` (per-model checkpoints, paths, machine notes, test-set layout),
-`docs/INFERENCE_ROI.md`, `docs/MODEL_FEATURES.md`, `docs/EXPERIMENTS.md`.
+`docs/MODEL_FEATURES.md`, `docs/EXPERIMENTS.md`.
