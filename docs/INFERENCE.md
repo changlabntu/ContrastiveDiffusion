@@ -42,21 +42,30 @@ repoints the roots through `gen_config(test_args=...)`).
 
 ## 2. The 5 models, configs & checkpoints
 
+**All checkpoints live under one base: `/media/ExtHDD01/logs/painlog/Trained_10/`**
+(= `CKPT_BASE` in `experiments/paths.py`; override with the `OAI_CKPT_BASE` env var). Nothing
+is committed in this repo — there is no in-repo `submodels/` copy.
+
 `resume_state` is used as a literal path prefix → it loads `{resume_state}_Network.pth`
 (plus `_ema.pth` and `.state`).
 
-| # | Model | Config (`config/finalized/`) | Test dataset class | Checkpoint (`resume_state`) | Status |
-|---|---|---|---|---|---|
-| 1 | vanilla | `pain.json` | `data.dataset` | `…/painlog/Trained_10/vanilla/checkpoint/60` | ✅ exists |
-| 2 | DualE | `pain-prev.json` | `data.prev_dataset` | `…/painlog/Trained_10/dualE/checkpoint/105` | ✅ exists |
-| 3 | DualE+SPADE | `pain-prev-seg-spade.json` | `data.prev_seg_spade_datasetA` | `submodels/dualE_SPADE_Decoder/135` (in repo) | ✅ resolves from repo root |
-| 4 | +division | `pain-prev-seg-spade-division.json` | `data.prev_seg_spade_dataset_division` | `submodels/dualE_SPADE_Decoder/135` (same, in repo) | ✅ resolves from repo root |
-| 5 | 3D | `3D_model.json` | `data.3D_dataset` | `…/painlog/Trained_10/3D/checkpoint/255` | ✅ exists |
+| # | Model | Config (`config/finalized/`) | Test dataset class | Checkpoint (`resume_state`, relative to `…/Trained_10/`) |
+|---|---|---|---|---|
+| 1 | vanilla | `pain.json` | `data.dataset` | `vanilla/checkpoint/60` |
+| 2 | DualE | `pain-prev.json` | `data.prev_dataset` | `dualE/checkpoint/105` |
+| 3 | DualE+SPADE | `pain-prev-seg-spade.json` | `data.prev_seg_spade_datasetA` | `dualE_SPADE_Decoder/135` |
+| 4 | +division | `pain-prev-seg-spade-division.json` | `data.prev_seg_spade_dataset_division` | `dualE_SPADE_Decoder/135` (same as #3) |
+| 5 | 3D | `3D_model.json` | `data.3D_dataset` | `3D/checkpoint/255` |
 
-`…` = `/media/ExtHDD01/logs/`.
-**All 5 checkpoints resolve** when `run.py` is launched from the repo root: #1/#2/#5 via
-absolute paths, #3/#4 via the relative `submodels/dualE_SPADE_Decoder/135` committed in the
-repo (`submodels/dualE_SPADE_Decoder/135_Network.pth`, ~94 MB).
+`…` = `/media/ExtHDD01/logs/`, so e.g. #1 = `/media/ExtHDD01/logs/painlog/Trained_10/vanilla/checkpoint/60`.
+
+Auxiliary CNNs (segmentation/attention nets, not diffusion models) live under the same base:
+- `…/Trained_10/atten_0706.pth` — seg CNN that builds the one-hot SPADE masks
+  (`data/spade_dataset.py`, `data/util/precompute_seg.py`, `eval.py`).
+- `…/Trained_10/dual_atten_0706.pth` — used by `data/util/get_bone.py`.
+
+> These paths are on the remote workstation, not in this checkout. Validate what actually
+> resolves on the current machine with `python -m experiments.registry`.
 
 **Output:** each run writes to `{base_dir}/{exp_name}/results/…`.
 - base_dir for #1/2/4/5: `/media/ghc/Ghc_data3/OAI_diffusion_final/Diffusion_out/` (mount exists, subdir auto-created)
@@ -82,9 +91,8 @@ python run.py -p test -c config/finalized/3D_model.json                     -gpu
 
 ## 4. Which machine? (the configs are not broken)
 
-**Nothing here is broken.** The checkpoints all resolve (vanilla/dualE/3D via absolute
-paths; SPADE/division via the committed `submodels/dualE_SPADE_Decoder/135` in the repo
-root). The configs for #3/#4 are set for the **AWS box** (`/home/ubuntu/Data/...`) — verified
+All checkpoints resolve via absolute paths under `/media/ExtHDD01/logs/painlog/Trained_10/`
+(see §2). The configs for #3/#4 are set for the **AWS box** (`/home/ubuntu/Data/...`) — verified
 against the dumped `config.json` of the last actual run (Dec 2024). They ran there as-is.
 
 Those paths only "don't exist" when evaluated on **this local workstation**, where
@@ -108,8 +116,7 @@ Those paths only "don't exist" when evaluated on **this local workstation**, whe
   - `mean_root`: `/media/ExtHDD01/Dataset/paired_images/womac4/full/gan_results/meanA8bit`
 
 #### #4 division — `pain-prev-seg-spade-division.json`
-- `resume_state` already resolves via repo `submodels/dualE_SPADE_Decoder/135` — leave it,
-  or set the absolute `/media/ExtHDD01/logs/painlog/Trained_10/dualE_SPADE_Decoder/135`
+- `resume_state` → `/media/ExtHDD01/logs/painlog/Trained_10/dualE_SPADE_Decoder/135` (same as #3)
 - test `eff` `full/aeff` → `full/seg/aeff`
 - (`data_root`, `mean`, `phi` are already correct)
 
