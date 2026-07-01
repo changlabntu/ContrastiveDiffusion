@@ -32,6 +32,11 @@ REPO = registry.REPO
 TMP = os.path.join(HERE, "_tmp")          # generated configs + chunk lists (gitignored)
 CANON_SUBJECTS = os.path.join(REPO, "experiments", "common", "subjects_100.npy")
 
+# Winner center-seeded sweep variant: swaps the test dataset + network classes so slices
+# are generated outward from a center slice (left/right/both) instead of first->last.
+SWEEP_DATASET = ["data.prev_seg_spade_dataset_sweep", "PainDataset"]
+SWEEP_NETWORK = ["models.local_prev_seg_guided_network_sweep", "Network"]
+
 # Per-model default batch. Winner's batch is its chunk width (--nsub), set at runtime.
 DEFAULT_BATCH = {"vanilla": 8, "dualE": 1, "3d": 1}
 # dualE's restoration keys prev_image_dict by a scalar slice index shared across the
@@ -90,16 +95,24 @@ def winner_flags(default_run_args, roi, mask_edge, prev_init):
 
 
 def run_winner(key, steps, gpu, nsub, exp_name, dry, test_args, rng, tmp_tag=None,
-               roi=None, mask_edge=None, prev_init=None):
+               roi=None, mask_edge=None, prev_init=None, sweep=None, center=None):
     # winner needs n_subjects == batch (can't be the whole range at 384), so split the
     # range into sub-ranges of <= nsub subjects -- each chunk is just a narrower subj_range.
     m = registry.get(key)
     tmp_tag = tmp_tag or exp_name
     flags = winner_flags(m["run_args"], roi, mask_edge, prev_init)
+    # center-seeded sweep: swap dataset+network classes and pass sweep/center as dataset args.
+    ds_name = net_name = None
+    sweep_args = {}
+    if sweep is not None:
+        ds_name, net_name = SWEEP_DATASET, SWEEP_NETWORK
+        sweep_args["sweep"] = sweep
+        if center is not None:
+            sweep_args["center"] = int(center)
     start, end = rng
     starts = list(range(start, end, nsub))
     print(f"  winner: subjects[{start}:{end}] = {end - start} -> {len(starts)} chunks of <= {nsub} "
-          f"| {' '.join(flags)}")
+          f"| {' '.join(flags)}" + (f" | sweep={sweep} center={center}" if sweep else ""))
     rc = 0
     times = []  # (wall_seconds, n_subjects_in_chunk)
     for ci, cs in enumerate(starts):
@@ -108,8 +121,9 @@ def run_winner(key, steps, gpu, nsub, exp_name, dry, test_args, rng, tmp_tag=Non
         cfg = gen_config(registry.config_path(key),
                          os.path.join(TMP, f"{tmp_tag}_chunk{ci:02d}.json"),
                          n_timestep=steps, n_subjects=w,
-                         test_args={**test_args, "subj_range": [cs, ce]}, base_dir=OUT_BASE,
-                         resume_state=m["checkpoint"])
+                         test_args={**test_args, "subj_range": [cs, ce], **sweep_args},
+                         base_dir=OUT_BASE, resume_state=m["checkpoint"],
+                         test_dataset_name=ds_name, network_name=net_name)
         cmd = ["python", "run.py", "-p", "test", "-c", cfg, "-gpu", gpu,
                "-b", str(w), "--exp_name", exp_name] + flags
         r, t = sh(cmd, dry)
@@ -146,6 +160,11 @@ def main():
                     help="winner mask edge (overrides registry default 'soft')")
     ap.add_argument("--prev-init", dest="prev_init", type=float, default=None,
                     help="winner first-slice prev-guidance constant (default 0.0)")
+    ap.add_argument("--sweep", choices=["left", "right", "both"], default=None,
+                    help="winner center-seeded slice order: left (center->0), right (center->end), "
+                         "both (full volume). Default: legacy first->last.")
+    ap.add_argument("--center", type=int, default=None,
+                    help="winner sweep seed slice (default: slices_per_subject // 2). Needs --sweep.")
     ap.add_argument("--smoke", action="store_true",
                     help="2-subject, few-step end-to-end check (exp_id=smoke)")
     ap.add_argument("--testset", action="store_true",
@@ -204,6 +223,8 @@ def main():
         win_tag += f"_roi{h}" if h == w else f"_roi{h}x{w}"
     if args.mask_edge is not None and args.mask_edge != "soft":
         win_tag += f"_{args.mask_edge}"
+    if args.sweep is not None:
+        win_tag += f"_sweep{args.sweep}" + (f"_c{args.center}" if args.center is not None else "")
 
     steps_note = "--steps override" if args.steps is not None else ("smoke=10" if args.smoke else "per-model registry")
     print(f"== generation | steps={steps_note} gpu={args.gpu} nsub={nsub} subjects[{rng[0]}:{rng[1]}]/{pool_len} "
@@ -217,7 +238,8 @@ def main():
         print(f"\n--- {key}: {registry.get(key)['label']} (steps={steps}) -> exp_name={exp_name} ---")
         if key == "winner":
             rc |= run_winner(key, steps, args.gpu, nsub, exp_name, args.dry_run, base_test_args, rng, tmp_tag,
-                             roi=args.roi, mask_edge=args.mask_edge, prev_init=args.prev_init)
+                             roi=args.roi, mask_edge=args.mask_edge, prev_init=args.prev_init,
+                             sweep=args.sweep, center=args.center)
         else:
             if key in FORCE_BATCH:
                 batch = FORCE_BATCH[key]

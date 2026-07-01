@@ -138,13 +138,19 @@ only generated temp under `experiments/**/_tmp/` is gitignored). Key pieces:
   CLI for them.
 - `experiments/generate.py` — the shared driver. `--testset` targets womac4/test (745, 3D);
   `--range START:END` slices the pool (fan-out to GPUs writes to one shared tree); per-model
-  `--steps`; and **winner-only** `--roi R0 R1 C0 C1` / `--mask-edge hard|soft` / `--prev-init`
-  override the registry defaults and tag the `exp_name` (`test_winner_roi128_s200`, `_hard`, …).
+  `--steps`; and **winner-only** `--roi R0 R1 C0 C1` / `--mask-edge hard|soft` / `--prev-init` /
+  `--sweep left|right|both` (+ `--center N`) override the registry defaults and tag the
+  `exp_name` (`test_winner_roi128_s200`, `_hard`, `_sweepboth_c11`, …). `--sweep`/`--center`
+  swap in the center-seeded plug-ins (`data.prev_seg_spade_dataset_sweep` +
+  `models.local_prev_seg_guided_network_sweep`) via `gen_config`'s class-name overrides.
 - Per experiment: `exp_NNN_*/` = `README.md` (plan) + `CONCLUSION.md` (findings) + a thin `run.sh`
   that calls the shared driver. Current experiments:
   - **exp_001_perceptual** — the 4 models at **full-frame 384** on the test set (`run.sh`; also `inference.sh`).
   - **exp_002_roi** — **winner-only ROI** inpainting: centered 128²/256² boxes (`BOX=`), `EDGE=`,
     plus custom boxes via `--roi` on the driver.
+  - **exp_003_sweep** — **winner-only** center-seeded slice order (`SWEEP=left|right|both`,
+    `CENTER=`): generate slices outward from the middle instead of first→last (autoregressive
+    prev-slice guidance follows whichever neighbor is already generated).
 
 **Status (latest): the winner ROI test (exp_002) is done** on `womac4/test` at 200 steps. ROI
 speed is ≈ pixel-area-proportional (ROI-128 ≈7×, ROI-256 ≈2.3× vs full-384); mask edge has no

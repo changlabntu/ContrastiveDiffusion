@@ -27,7 +27,7 @@ def _test_beta(opt):
 
 
 def gen_config(base_config_path, out_path, n_timestep, n_subjects=None, test_args=None,
-               base_dir=None, resume_state=None):
+               base_dir=None, resume_state=None, test_dataset_name=None, network_name=None):
     """Write a patched config to out_path and return it.
 
     n_timestep   : sampling steps for the test schedule (standardized per experiment).
@@ -39,6 +39,10 @@ def gen_config(base_config_path, out_path, n_timestep, n_subjects=None, test_arg
                    config's own value. Pass the registry checkpoint so the loaded
                    weights track CKPT_BASE (experiments/paths.py) instead of the
                    machine-specific path baked into the config JSON.
+    test_dataset_name : optional ["module.path", "ClassName"] to swap the test
+                   dataset class (e.g. the center-seeded sweep variant).
+    network_name : optional ["module.path", "ClassName"] to swap the diffusion
+                   network class (which_networks[0]).
     """
     opt = load_config(base_config_path)
     _test_beta(opt)["n_timestep"] = int(n_timestep)
@@ -46,6 +50,10 @@ def gen_config(base_config_path, out_path, n_timestep, n_subjects=None, test_arg
         opt["path"]["base_dir"] = base_dir
     if resume_state is not None:
         opt["path"]["resume_state"] = resume_state
+    if test_dataset_name is not None:
+        opt["datasets"]["test"]["which_dataset"]["name"] = list(test_dataset_name)
+    if network_name is not None:
+        opt["model"]["which_networks"][0]["name"] = list(network_name)
     a = opt["datasets"]["test"]["which_dataset"]["args"]
     if n_subjects is not None:
         a["n_subjects"] = int(n_subjects)
