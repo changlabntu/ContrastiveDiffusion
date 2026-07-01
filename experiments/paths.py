@@ -10,7 +10,7 @@ everything else (registry, gen_config, datasets, eval) derives its paths from he
 """
 import os
 
-DATA_BASE = os.environ.get("OAI_DATA_BASE", "/media/ExtHDD01/Dataset/paired_images/womac4")
-OUT_BASE = os.environ.get("OAI_OUT_BASE", "/home/ghc/oai_diffusion_out_2026")
-CKPT_BASE = os.environ.get("OAI_CKPT_BASE", "/media/ExtHDD01/logs/painlog/Trained_10")
+DATA_BASE = os.environ.get("OAI_DATA_BASE", "/home/gary/workspace/Data/womac4")
+OUT_BASE = os.environ.get("OAI_OUT_BASE", "/home/gary/workspace/Data/womac4/out")
+CKPT_BASE = os.environ.get("OAI_CKPT_BASE", "/home/gary/workspace/Data/womac4/painlog/Trained_10")
 ATTEN_MODEL = os.environ.get("OAI_ATTEN", os.path.join(CKPT_BASE, "atten_0706.pth"))

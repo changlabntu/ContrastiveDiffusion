@@ -56,7 +56,7 @@ def run_baseline(key, steps, gpu, batch, exp_name, dry, test_args, tmp_tag=None,
     tmp_tag = tmp_tag or exp_name
     cfg = gen_config(registry.config_path(key),
                      os.path.join(TMP, f"{tmp_tag}.json"), n_timestep=steps, test_args=test_args,
-                     base_dir=OUT_BASE)
+                     base_dir=OUT_BASE, resume_state=m["checkpoint"])
     cmd = ["python", "run.py", "-p", "test", "-c", cfg, "-gpu", gpu,
            "-b", str(batch), "--exp_name", exp_name] + m["run_args"]
     rc, t = sh(cmd, dry)
@@ -108,7 +108,8 @@ def run_winner(key, steps, gpu, nsub, exp_name, dry, test_args, rng, tmp_tag=Non
         cfg = gen_config(registry.config_path(key),
                          os.path.join(TMP, f"{tmp_tag}_chunk{ci:02d}.json"),
                          n_timestep=steps, n_subjects=w,
-                         test_args={**test_args, "subj_range": [cs, ce]}, base_dir=OUT_BASE)
+                         test_args={**test_args, "subj_range": [cs, ce]}, base_dir=OUT_BASE,
+                         resume_state=m["checkpoint"])
         cmd = ["python", "run.py", "-p", "test", "-c", cfg, "-gpu", gpu,
                "-b", str(w), "--exp_name", exp_name] + flags
         r, t = sh(cmd, dry)

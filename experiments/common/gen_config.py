@@ -27,19 +27,25 @@ def _test_beta(opt):
 
 
 def gen_config(base_config_path, out_path, n_timestep, n_subjects=None, test_args=None,
-               base_dir=None):
+               base_dir=None, resume_state=None):
     """Write a patched config to out_path and return it.
 
-    n_timestep : sampling steps for the test schedule (standardized per experiment).
-    n_subjects : winner-only volume-batch width; must equal the dataloader batch.
-    test_args  : dict of test-dataset arg overrides (e.g. point at womac4/test and
-                 enable volume_3d). seg_root is only applied if the dataset uses it.
-    base_dir   : output root (path.base_dir); defaults to the config's own value.
+    n_timestep   : sampling steps for the test schedule (standardized per experiment).
+    n_subjects   : winner-only volume-batch width; must equal the dataloader batch.
+    test_args    : dict of test-dataset arg overrides (e.g. point at womac4/test and
+                   enable volume_3d). seg_root is only applied if the dataset uses it.
+    base_dir     : output root (path.base_dir); defaults to the config's own value.
+    resume_state : checkpoint prefix (the model weights to load); defaults to the
+                   config's own value. Pass the registry checkpoint so the loaded
+                   weights track CKPT_BASE (experiments/paths.py) instead of the
+                   machine-specific path baked into the config JSON.
     """
     opt = load_config(base_config_path)
     _test_beta(opt)["n_timestep"] = int(n_timestep)
     if base_dir is not None:
         opt["path"]["base_dir"] = base_dir
+    if resume_state is not None:
+        opt["path"]["resume_state"] = resume_state
     a = opt["datasets"]["test"]["which_dataset"]["args"]
     if n_subjects is not None:
         a["n_subjects"] = int(n_subjects)
