@@ -79,14 +79,8 @@ class PainDataset(data.Dataset):
         ])
         self.image_size = image_size
 
-        # Optional seg CNN (pred is used only by mask_type='mess'); the 3D model uses
-        # mask_type 'all'/'pain', so tolerate a missing checkpoint / legacy `model/` pickle.
-        try:
-            self.model = torch.load('/media/ExtHDD01/logs/painlog/Trained_10/80.pth', map_location='cpu').eval()
-        except Exception as e:
-            print(f"[3D_dataset] seg CNN (80.pth) not loaded ({type(e).__name__}); "
-                  f"pred disabled (ok for mask_type all/eff/pain, NOT mess): {e}")
-            self.model = None
+        # No runtime seg CNN: mask comes entirely from the eff/mean smoothing convs below
+        # (mask_type all/pain). The old 'mess' mode needed a CNN and is unsupported.
         # First blur kernal for effusion
         self.kernal_size = 13
         self.conv = nn.Conv2d(1,1,self.kernal_size,1,self.kernal_size//2)
@@ -163,12 +157,8 @@ class PainDataset(data.Dataset):
 
         mask = np.array(mask > threshold).astype(np.uint8)
         mask = torch.Tensor(mask)
-        if img is not None and self.model is not None:
-            img = torch.unsqueeze(torch.from_numpy(img).float(), 0)
-            pred = self.model(img)
-            pred = np.array(torch.argmax(pred, 1, True))
 
-        if self.mask_type in ["all", "mess", "pain"]:
+        if self.mask_type in ["all", "pain"]:
             random_float = 5 * 2  # 0506 is 10!s
 
             threshold = random_float * self.kernal_size_2 * self.kernal_size_2
@@ -177,12 +167,8 @@ class PainDataset(data.Dataset):
             mask_2 = torch.Tensor(mask_2)
             if self.mask_type == "all":
                 mask += mask_2
-            if self.mask_type == "mess":
-                mask = mask_2 * pred[0, 0, ::]
             if self.mask_type == "pain":
                 mask = mask_2
-            #     mask = mask_2 * pred[0,0,::]
-            # mask = mask_2 - mask
 
             mask = np.array(mask > 0).astype(np.uint8)
             mask = torch.Tensor(mask)

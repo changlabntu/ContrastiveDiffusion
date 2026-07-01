@@ -63,7 +63,7 @@ class PainDataset(data.Dataset):
         self.slices_per_subject = slices_per_subject
         self.data_dir = data_root.rstrip('/*')
         self._vr = VolumeReader()
-        assert mask_type in ["all", "mess", "pain"], f"mask_type should be in [all, eff, mess] but got {mask_type}."
+        assert mask_type in ["all", "eff", "pain"], f"mask_type should be in [all, eff, pain] but got {mask_type}. (mess needs the removed runtime seg CNN.)"
         assert len(glob.glob(os.path.join(eff_root, "*"))) >0, f"len of eff_root = 0, correct eff_root in config file."
         assert len(glob.glob(os.path.join(mean_root, "*"))) >0, f"len of mean_root = 0, correct mean_root in config file."
         # subjects = subjects_file sliced by subj_range (test); else legacy split. (data/volume3d.py)
@@ -75,15 +75,8 @@ class PainDataset(data.Dataset):
         ])
         self.image_size = image_size
 
-        # Optional seg CNN (its output one_hot_pred is used only by mask_type='mess').
-        # vanilla/3D in the pain pipeline discard it, so tolerate a missing checkpoint or
-        # its legacy `model/` pickle dependency and keep running.
-        try:
-            self.model = torch.load('/media/ExtHDD01/logs/painlog/Trained_10/80.pth', map_location='cpu').eval()
-        except Exception as e:
-            print(f"[dataset] seg CNN (80.pth) not loaded ({type(e).__name__}); one_hot_pred "
-                  f"disabled (ok for mask_type all/eff/pain, NOT mess): {e}")
-            self.model = None
+        # No runtime seg CNN: mask comes entirely from the eff/mean smoothing convs below
+        # (mask_type all/eff/pain). The old 'mess' mode needed a CNN and is unsupported.
         # First blur kernal for effusion
         self.kernal_size = 13
         self.conv = nn.Conv2d(1,1,self.kernal_size,1,self.kernal_size//2)
@@ -137,15 +130,9 @@ class PainDataset(data.Dataset):
 
         mask = np.array(mask > threshold).astype(np.uint8)
         mask = torch.Tensor(mask)
-        one_hot_pred = None
-        if img is not None and self.model is not None:
-            img = torch.unsqueeze(img, 0)
-            pred = self.model(img)
-            pred = torch.argmax(pred, 1, True)
-            one_hot_pred = F.one_hot(pred, 3)
-            one_hot_pred = torch.permute(one_hot_pred, (0, 4, 2, 3, 1)).squeeze(0).squeeze(-1).to(torch.float)
+        one_hot_pred = None  # no runtime seg CNN; kept for the return signature only
 
-        if self.mask_type in ["all", "mess", "pain"]:
+        if self.mask_type in ["all", "pain"]:
             random_float = 5 * 2  # 0506 is 10!s
 
             threshold = random_float * self.kernal_size_2 * self.kernal_size_2
@@ -154,12 +141,8 @@ class PainDataset(data.Dataset):
             mask_2 = torch.Tensor(mask_2)
             if self.mask_type == "all":
                 mask += mask_2
-            if self.mask_type == "mess":
-                mask = mask_2 * pred[0, 0, ::]
             if self.mask_type == "pain":
                 mask = mask_2
-            #     mask = mask_2 * pred[0,0,::]
-            # mask = mask_2 - mask
 
             mask = np.array(mask > 0).astype(np.uint8)
             mask = torch.Tensor(mask)
