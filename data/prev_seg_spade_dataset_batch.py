@@ -20,9 +20,11 @@ from data.prev_seg_spade_datasetA import PainDataset as _BasePainDataset
 
 class PainDataset(_BasePainDataset):
     def __init__(self, *args, n_subjects=None, slices_per_subject=23, **kwargs):
-        # keep the base's full per-subject blocks; we pick/order subjects ourselves
+        # keep the base's full per-subject blocks; we pick/order subjects ourselves.
+        # forward slices_per_subject so the base builds exactly S slices/subject (id list
+        # stays consistent with the S used for slice-major grouping below); default 23 is a no-op.
         kwargs.setdefault('data_len', -1)
-        super().__init__(*args, **kwargs)
+        super().__init__(*args, slices_per_subject=slices_per_subject, **kwargs)
 
         S = int(slices_per_subject)
         imgs = self.imgs
