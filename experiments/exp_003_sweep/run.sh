@@ -16,6 +16,11 @@
 #   SWEEP=both STEPS=200 RANGE=10:20 GPU=0 ./run.sh
 #   EXTRA=--dry-run SWEEP=both ./run.sh   # preview
 #
+# Slice window (winner-only): N_SLICES caps slices/subject; SLICE_START offsets the window's
+# start so a capped run targets the TOP of the volume instead of the bottom. CENTER is an index
+# into that window. E.g. the top-11 slices (12..22), seeded at the top, swept down:
+#   SWEEP=left N_SLICES=11 SLICE_START=12 CENTER=10 ./run.sh
+#
 # Outputs (one tree per sweep, shared across fan-out shards):
 #   $OUT_BASE/test_winner_sweepleft_s<steps>[_c<center>]/results/{GT,Out,Mask}/
 #   $OUT_BASE/test_winner_sweepright_s<steps>[_c<center>]/results/{GT,Out,Mask}/
@@ -25,10 +30,13 @@ cd "$(dirname "$0")/../.."   # repo root
 
 GPU="${GPU:-0}"; RANGE="${RANGE:-}"; STEPS="${STEPS:-}"; EXTRA="${EXTRA:-}"
 SWEEP="${SWEEP:-all}"; CENTER="${CENTER:-}"
+SLICE_START="${SLICE_START:-}"; N_SLICES="${N_SLICES:-}"
 COMMON=(--testset --models winner --gpu "$GPU")
-[ -n "$RANGE" ]  && COMMON+=(--range "$RANGE")
-[ -n "$STEPS" ]  && COMMON+=(--steps "$STEPS")
-[ -n "$CENTER" ] && COMMON+=(--center "$CENTER")
+[ -n "$RANGE" ]       && COMMON+=(--range "$RANGE")
+[ -n "$STEPS" ]       && COMMON+=(--steps "$STEPS")
+[ -n "$CENTER" ]      && COMMON+=(--center "$CENTER")
+[ -n "$SLICE_START" ] && COMMON+=(--slice-start "$SLICE_START")
+[ -n "$N_SLICES" ]    && COMMON+=(--n-slices "$N_SLICES")
 # shellcheck disable=SC2206
 [ -n "$EXTRA" ]  && COMMON+=($EXTRA)
 

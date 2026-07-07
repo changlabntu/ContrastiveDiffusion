@@ -95,7 +95,8 @@ def winner_flags(default_run_args, roi, mask_edge, prev_init):
 
 
 def run_winner(key, steps, gpu, nsub, exp_name, dry, test_args, rng, tmp_tag=None,
-               roi=None, mask_edge=None, prev_init=None, sweep=None, center=None):
+               roi=None, mask_edge=None, prev_init=None, sweep=None, center=None,
+               slice_start=None, n_slices=None):
     # winner needs n_subjects == batch (can't be the whole range at 384), so split the
     # range into sub-ranges of <= nsub subjects -- each chunk is just a narrower subj_range.
     m = registry.get(key)
@@ -109,10 +110,18 @@ def run_winner(key, steps, gpu, nsub, exp_name, dry, test_args, rng, tmp_tag=Non
         sweep_args["sweep"] = sweep
         if center is not None:
             sweep_args["center"] = int(center)
+    # slice window: cap slices_per_subject and/or offset its start (target the volume TOP).
+    # Only the winner's SPADE dataset accepts slice_start, so these stay winner-only.
+    if n_slices is not None:
+        sweep_args["slices_per_subject"] = int(n_slices)
+    if slice_start is not None:
+        sweep_args["slice_start"] = int(slice_start)
     start, end = rng
     starts = list(range(start, end, nsub))
+    win_note = f"[{slice_start or 0}:" + (f"{(slice_start or 0) + n_slices})" if n_slices is not None else "end)")
     print(f"  winner: subjects[{start}:{end}] = {end - start} -> {len(starts)} chunks of <= {nsub} "
-          f"| {' '.join(flags)}" + (f" | sweep={sweep} center={center}" if sweep else ""))
+          f"| {' '.join(flags)}" + (f" | sweep={sweep} center={center}" if sweep else "")
+          + (f" | slices{win_note}" if (slice_start is not None or n_slices is not None) else ""))
     rc = 0
     times = []  # (wall_seconds, n_subjects_in_chunk)
     for ci, cs in enumerate(starts):
@@ -165,6 +174,13 @@ def main():
                          "both (full volume). Default: legacy first->last.")
     ap.add_argument("--center", type=int, default=None,
                     help="winner sweep seed slice (default: slices_per_subject // 2). Needs --sweep.")
+    ap.add_argument("--slice-start", dest="slice_start", type=int, default=None,
+                    help="winner: first volume slice to generate (default 0). Windows slices "
+                         "[slice_start, slice_start+n_slices); pair with --n-slices to target the "
+                         "TOP of the volume, e.g. --slice-start 12 --n-slices 11 -> slices 12..22.")
+    ap.add_argument("--n-slices", dest="n_slices", type=int, default=None,
+                    help="winner: slices per subject to generate (default: registry "
+                         "slices_per_subject). Caps the window; required to use --slice-start.")
     ap.add_argument("--smoke", action="store_true",
                     help="2-subject, few-step end-to-end check (exp_id=smoke)")
     ap.add_argument("--testset", action="store_true",
@@ -204,6 +220,21 @@ def main():
     if rng[0] >= rng[1]:
         sys.exit(f"range {rng[0]}:{rng[1]} selects 0 subjects (pool size {pool_len})")
 
+    # slice windowing (--slice-start / --n-slices) is winner-only and only meaningful on the
+    # 3D test set. Validate the window fits inside the volume before launching anything.
+    if args.slice_start is not None or args.n_slices is not None:
+        if not args.testset:
+            sys.exit("--slice-start/--n-slices need --testset (they window a 3D test volume)")
+        if keys != ["winner"] and "winner" in keys:
+            print("  [note] --slice-start/--n-slices apply to the winner only; baselines run full volume")
+        elif "winner" not in keys:
+            sys.exit("--slice-start/--n-slices are winner-only; add winner to --models")
+        vol_slices = int(registry.TEST_SET["slices_per_subject"])
+        s0 = args.slice_start or 0
+        ns = args.n_slices if args.n_slices is not None else vol_slices
+        if s0 < 0 or ns <= 0 or s0 + ns > vol_slices:
+            sys.exit(f"slice window [{s0}:{s0 + ns}) out of volume [0:{vol_slices})")
+
     # base test-dataset args: repoint to womac4/test (+ volume_3d) for --testset; always carry
     # the subjects-file path. subj_range is added per call (whole range for baselines, per-chunk
     # for the winner).
@@ -225,6 +256,11 @@ def main():
         win_tag += f"_{args.mask_edge}"
     if args.sweep is not None:
         win_tag += f"_sweep{args.sweep}" + (f"_c{args.center}" if args.center is not None else "")
+    if args.slice_start is not None or args.n_slices is not None:
+        vol_slices = int(registry.TEST_SET["slices_per_subject"])
+        s0 = args.slice_start or 0
+        ns = args.n_slices if args.n_slices is not None else vol_slices
+        win_tag += f"_sl{s0}n{ns}"
 
     steps_note = "--steps override" if args.steps is not None else ("smoke=10" if args.smoke else "per-model registry")
     print(f"== generation | steps={steps_note} gpu={args.gpu} nsub={nsub} subjects[{rng[0]}:{rng[1]}]/{pool_len} "
@@ -239,7 +275,8 @@ def main():
         if key == "winner":
             rc |= run_winner(key, steps, args.gpu, nsub, exp_name, args.dry_run, base_test_args, rng, tmp_tag,
                              roi=args.roi, mask_edge=args.mask_edge, prev_init=args.prev_init,
-                             sweep=args.sweep, center=args.center)
+                             sweep=args.sweep, center=args.center,
+                             slice_start=args.slice_start, n_slices=args.n_slices)
         else:
             if key in FORCE_BATCH:
                 batch = FORCE_BATCH[key]

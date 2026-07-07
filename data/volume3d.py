@@ -25,9 +25,15 @@ def split_id(id):
     return subject, int(sl)
 
 
-def make_ids(subjects, slices_per_subject):
-    """Subject-major flat list of per-slice ids, mirroring the 2D glob order."""
-    return [f"{sub}_{s:03d}.tif" for sub in subjects for s in range(slices_per_subject)]
+def make_ids(subjects, slices_per_subject, slice_start=0):
+    """Subject-major flat list of per-slice ids, mirroring the 2D glob order.
+
+    slice_start offsets the window: slices [slice_start, slice_start+slices_per_subject)
+    instead of [0, slices_per_subject). Lets a capped run target the TOP of the volume
+    (e.g. slice_start=12, slices_per_subject=11 -> slices 12..22) rather than the bottom.
+    """
+    return [f"{sub}_{s:03d}.tif" for sub in subjects
+            for s in range(slice_start, slice_start + slices_per_subject)]
 
 
 def subjects_from_glob(data_root):
@@ -48,7 +54,7 @@ def _subject_of_path(p):
 
 
 def build_test_imgs(data_root, mode, data_len, split, volume_3d, slices_per_subject,
-                    subjects_file=None, subj_range=None, save_test_ids=False):
+                    subjects_file=None, subj_range=None, save_test_ids=False, slice_start=0):
     """Build self.imgs (2D per-slice paths, or 3D synthetic per-slice ids).
 
     Single subject-selection mechanism -- no env vars: in test mode, if `subjects_file`
@@ -73,8 +79,9 @@ def build_test_imgs(data_root, mode, data_len, split, volume_3d, slices_per_subj
             missing = [s for s in subs if s not in have]
             if missing:
                 print(f"[build_test_imgs] WARNING: {len(missing)} subjects not in {data_root}, e.g. {missing[:3]}")
-            print(f"[build_test_imgs] subjects_file+range: {len(chosen)} subjects x {slices_per_subject} slices")
-            return make_ids(chosen, slices_per_subject)
+            print(f"[build_test_imgs] subjects_file+range: {len(chosen)} subjects x {slices_per_subject} slices"
+                  + (f" (slice_start={slice_start} -> slices {slice_start}..{slice_start + slices_per_subject - 1})" if slice_start else ""))
+            return make_ids(chosen, slices_per_subject, slice_start)
         sel = [p for p in imgs if _subject_of_path(p) in want]
         sel.sort(key=lambda p: (rank[_subject_of_path(p)], os.path.basename(p)))
         print(f"[build_test_imgs] subjects_file+range: "
